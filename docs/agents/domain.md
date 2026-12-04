@@ -9,9 +9,9 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`docs/adr/`** — read ADRs that touch the area you're about to work in.
   In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence;
-don't suggest creating them upfront. The `/domain-modeling` skill
-(reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them
+If any of these files don't exist, **proceed silently** and work from the code.
+Leave creating them to the `/domain-modeling` skill
+(reached via `/grill-with-docs` and `/improve-codebase-architecture`), which creates them
 lazily when terms or decisions actually get resolved.
 
 ## File structure
@@ -46,12 +46,12 @@ Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
 
 When your output names a domain concept (in an issue title, a refactor proposal,
 a hypothesis, a test name), use the term as defined in `GLOSSARY.md`.
-Don't drift to synonyms the glossary explicitly avoids.
+Use exactly that term, also in place of any synonyms the glossary lists to avoid.
 
 If the concept you need isn't in the glossary yet, that's a signal — either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
 ## Flag ADR conflicts
 
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
+If your output contradicts an existing ADR, surface the contradiction explicitly and keep the ADR's decision until it is reopened:
 
 > _Contradicts ADR-0007 (event-sourced orders) — but worth reopening because..._
