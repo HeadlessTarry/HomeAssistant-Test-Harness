@@ -21,7 +21,7 @@ repos:
 
   # Shared HeadlessTarry hooks: commit message format and Markdown links
   - repo: https://github.com/HeadlessTarry/.github
-    rev: 1fc19894616cddf9669fc38cc8fc40d20d93c0e4
+    rev: 7329455240d2b6ea24c8d2833fdd6ad97bfe855a
     hooks:
       - id: commit-msg-format
       - id: check-markdown-links
