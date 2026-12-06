@@ -27,7 +27,7 @@ def get_fake_time() -> float:
 
 def set_fake_time(timestamp: float) -> None:
     """Set the frozen time to a new value."""
-    global _frozen_time_value
+    global _frozen_time_value  # noqa: PLW0603 - module-level state read by the patched time.time()
     _frozen_time_value = timestamp
 
 
@@ -49,5 +49,5 @@ sys.modules["hass_wrapper"] = sys.modules[__name__]
 if __name__ == "__main__":
     import runpy
 
-    sys.argv = ["hass"] + sys.argv[1:]
+    sys.argv = ["hass", *sys.argv[1:]]
     runpy.run_module("homeassistant", run_name="__main__", alter_sys=True)

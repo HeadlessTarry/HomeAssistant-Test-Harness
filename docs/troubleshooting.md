@@ -89,7 +89,7 @@ The harness uses ephemeral ports by default, so this should be rare. If you enco
 
    ```toml
    # In your pyproject.toml
-   [project.optional-dependencies]
+   [dependency-groups]
    dev = [
        "ha-integration-test-harness @ git+https://github.com/HeadlessTarry/HomeAssistant-Test-Harness.git@v0.1.1"
    ]
@@ -127,17 +127,17 @@ fixture 'home_assistant' not found
 
    ```toml
    # pyproject.toml
-   [project.optional-dependencies]
+   [dependency-groups]
    dev = [
        "ha-integration-test-harness @ git+https://github.com/HeadlessTarry/HomeAssistant-Test-Harness.git",
    ]
    ```
 
-2. Reinstall dev dependencies: `pip install -e ".[dev]"`
+2. Reinstall dev dependencies: `uv sync --locked`
 
-3. Verify installation: `python -c "import ha_integration_test_harness"`
+3. Verify installation: `uv run python -c "import ha_integration_test_harness"`
 
-4. Check pytest sees the plugin: `pytest --fixtures | grep home_assistant`
+4. Check pytest sees the plugin: `uv run pytest --fixtures | grep home_assistant`
 
 ### Time Manipulation Not Working
 
@@ -303,7 +303,7 @@ If you encounter issues not covered here:
 
 1. Check [GitHub Issues](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues)
 2. Open a new issue with:
-  - Full error message
-  - Test code that reproduces the issue
-  - Container diagnostics from test output
-  - Docker and Python versions
+   - Full error message
+   - Test code that reproduces the issue
+   - Container diagnostics from test output
+   - Docker and Python versions

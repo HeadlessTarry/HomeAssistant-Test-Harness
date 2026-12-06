@@ -1,4 +1,4 @@
-# Home Assistant Integration Test Harness
+# 🧪 Home Assistant Integration Test Harness
 
 A pytest plugin for integration testing Home Assistant configurations using Docker containers.
 
@@ -8,13 +8,13 @@ A pytest plugin for integration testing Home Assistant configurations using Dock
 [![Python 3.14.2+][python-badge]][python-url]
 [![Code style: Ruff][ruff-badge]][ruff-url]
 
-[ci-badge]: https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/actions/workflows/ci.yaml/badge.svg
-[ci-url]: https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/actions/workflows/ci.yaml
+[ci-badge]: https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/actions/workflows/ci.yml/badge.svg
+[ci-url]: https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/actions/workflows/ci.yml
 [quality-badge]: https://sonarcloud.io/api/project_badges/measure?project=HeadlessTarry_HomeAssistant-Test-Harness&metric=alert_status
 [quality-url]: https://sonarcloud.io/summary/new_code?id=HeadlessTarry_HomeAssistant-Test-Harness
 [license-badge]: https://img.shields.io/badge/License-MIT-yellow.svg
 [license-url]: https://opensource.org/licenses/MIT
-[python-badge]: https://img.shields.io/badge/python-3.14.2+-blue.svg
+[python-badge]: https://img.shields.io/badge/python-3.14.2%2B-blue.svg
 [python-url]: https://www.python.org/downloads/
 [ruff-badge]: https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json
 [ruff-url]: https://github.com/astral-sh/ruff
@@ -24,6 +24,16 @@ A pytest plugin for integration testing Home Assistant configurations using Dock
 A pytest plugin (`ha_integration_test_harness`) for integration testing Home Assistant
 configurations using real Docker containers — no mocks. Tests run against real instances, ensuring
 your configuration works correctly in an environment that mirrors production.
+
+## 🗺️ Layout
+
+| Path | Holds |
+| --- | --- |
+| `src/ha_integration_test_harness/` | The pytest plugin: fixtures, Docker orchestration, the Home Assistant client and the time machine |
+| `examples/` | Example tests that exercise the plugin against real Home Assistant containers, and the harness's own tests |
+| `docs/` | User and developer documentation, and the architecture decision records in `docs/adr/` |
+| `.agents/skills/` | Repo-local agent skills, with `.claude/skills` a symlink to them |
+| `.github/workflows/` | CI, release and dependency workflows |
 
 ## 📚 Documentation
 
@@ -38,7 +48,9 @@ your configuration works correctly in an environment that mirrors production.
 - **[docs/home-assistant-fixture.md](docs/home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, area/label assignment
 - **[docs/time-machine-fixture.md](docs/time-machine-fixture.md)** — When testing time-based automations: forward-only constraint, DST handling, session-scoped persistence, sunrise/sunset presets
 - **[docs/troubleshooting.md](docs/troubleshooting.md)** — When encountering issues: common errors, debugging tips
-- **[docs/development.md](docs/development.md)** — When contributing to the harness: development environment, running checks, code style, releases
+- **[docs/development_environment.md](docs/development_environment.md)** — When setting up the development environment
+- **[docs/running-checks.md](docs/running-checks.md)** — When running checks: what each check validates, code style
+- **[docs/release_management.md](docs/release_management.md)** — When cutting a release
 - **[docs/adr/](docs/adr/)** — When understanding why a design decision was made: architecture decision records
 
 ## 🔗 Links
@@ -49,17 +61,17 @@ your configuration works correctly in an environment that mirrors production.
 
 ## 🤝 Contributing
 
-Contributions are welcome! Please see our [Development Guide](docs/development.md) for details on:
+Contributions are welcome! Please see the [development environment guide](docs/development_environment.md) and the [running checks guide](docs/running-checks.md) for details on:
 
 - Setting up the development environment
 - Code standards and style guide
 - Running tests and validation
 
-Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before contributing.
+Please read our [Code of Conduct](https://github.com/HeadlessTarry/.github/blob/main/CODE_OF_CONDUCT.md) before contributing.
 
 ## 🔒 Security
 
-For security issues, please see our [Security Policy](SECURITY.md) for responsible disclosure guidelines.
+For security issues, please see our [Security Policy](https://github.com/HeadlessTarry/.github/blob/main/SECURITY.md) for responsible disclosure guidelines.
 
 ## 📄 License
 

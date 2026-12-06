@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .coverage
+coverage.xml
 *.egg-info/
 build/
 dist/
@@ -34,6 +35,9 @@ shared_data/
 .env
 .env.backup
 .worktrees/
+.claude/worktrees/
+docs/research/
+.claude/settings.local.json
 .verify/
 
 # Package build artifacts

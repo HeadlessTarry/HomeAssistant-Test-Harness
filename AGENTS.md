@@ -9,15 +9,11 @@ configurations using real Docker containers — no mocks.
 
 ## 🚪 Gate
 
-**Before making changes:** Create a worktree, then run `./setup_dev_env.sh --skip-checks`.
-See **[docs/development.md](docs/development.md)** — When setting up the development environment:
-worktrees, prerequisites, VS Code, interactive environment.
+**Before making changes:** run `./setup_dev_env.sh --skip-checks`.
+See **[docs/development_environment.md](docs/development_environment.md)** — When setting up the development environment: prerequisites, install, editable install in another project.
 
-**Before committing:** Run `./run_checks.sh` and fix all failures.
-See **[docs/development.md](docs/development.md#running-checks)** — When running checks:
-pre-commit hooks, unit tests, integration tests, and what each check validates.
-
-These are not optional. Skipping them will cause CI failures.
+**Before committing:** run `./run_checks.sh` and fix all failures. CI runs the same script.
+See **[docs/running-checks.md](docs/running-checks.md)** — When running checks: what each check validates, running a single hook, code style.
 
 ## 📚 Documentation
 
@@ -32,7 +28,9 @@ These are not optional. Skipping them will cause CI failures.
 - **[docs/home-assistant-fixture.md](docs/home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, area/label assignment
 - **[docs/time-machine-fixture.md](docs/time-machine-fixture.md)** — When testing time-based automations: forward-only constraint, DST handling, session-scoped persistence, sunrise/sunset presets
 - **[docs/troubleshooting.md](docs/troubleshooting.md)** — When encountering issues: common errors, debugging tips
-- **[docs/development.md](docs/development.md)** — When contributing to the harness: development environment, running checks, code style, releases
+- **[docs/development_environment.md](docs/development_environment.md)** — When setting up or troubleshooting the development environment
+- **[docs/running-checks.md](docs/running-checks.md)** — When a check fails, or when adding or changing a hook or check
+- **[docs/release_management.md](docs/release_management.md)** — When cutting a release: SemVer rules, the `Create Release` workflow, tag format
 - **[CODING_STANDARDS.md](CODING_STANDARDS.md)** — When writing or reviewing changes: judgement-call rules for docs, config and permissions
 - **[docs/adr/](docs/adr/)** — When understanding why a design decision was made: architecture decision records
 

@@ -1,21 +1,16 @@
-#!/bin/bash
-set -e
-set -o pipefail
+#!/usr/bin/env bash
+set -euo pipefail
 
 echo "🛠️ Installing development dependencies..."
-if [[ -n "$GITHUB_ACTIONS" ]]; then
-    uv sync --all-extras --frozen
-else
-    uv sync --all-extras
-fi
+uv sync --locked
 
 echo ""
 echo "🪝 Setting up git hooks..."
-uv run pre-commit install
+uv run --locked pre-commit install
 
 echo ""
 echo "🌱 Creating .env file..."
-if [ -f .env ]; then
+if [[ -f .env ]]; then
     echo "⚠️  .env file already exists. Backing up to .env.backup"
     cp .env .env.backup
 fi
@@ -26,10 +21,10 @@ else
     # On Linux/macOS, use the standard absolute path
     ROOT_PATH="$(pwd)"
 fi
-echo "HOME_ASSISTANT_CONFIG_ROOT=\"$ROOT_PATH/examples/home_assistant\"" > .env
+echo "HOME_ASSISTANT_CONFIG_ROOT=\"$ROOT_PATH/examples/home_assistant\"" >.env
 
 echo ""
 echo "🔍 Let's just check everything is working..."
-if [[ "$1" != "--skip-checks" ]]; then
-  ./run_checks.sh
+if [[ "${1:-}" != "--skip-checks" ]]; then
+    ./run_checks.sh
 fi

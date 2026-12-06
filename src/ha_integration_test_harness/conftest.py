@@ -2,9 +2,10 @@
 
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Generator, Optional
+from typing import Any
 
 import pytest
 
@@ -18,9 +19,9 @@ logger = logging.getLogger(__name__)
 # Session-level flag to capture diagnostics only once
 _diagnostics_captured = False
 _failure_key: pytest.StashKey[bool] = pytest.StashKey()
-_docker_manager_key: pytest.StashKey[Optional[DockerComposeManager]] = pytest.StashKey()
-_home_assistant_key: pytest.StashKey[Optional[HomeAssistant]] = pytest.StashKey()
-_test_start_time_key: pytest.StashKey[Optional[datetime]] = pytest.StashKey()
+_docker_manager_key: pytest.StashKey[DockerComposeManager | None] = pytest.StashKey()
+_home_assistant_key: pytest.StashKey[HomeAssistant | None] = pytest.StashKey()
+_test_start_time_key: pytest.StashKey[datetime | None] = pytest.StashKey()
 
 
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]) -> None:
@@ -30,7 +31,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]) -> 
     ``check_health()``, captures container diagnostics, and sets the ``is_unresponsive``
     flag so remaining tests are skipped and cleanup is suppressed.
     """
-    global _diagnostics_captured
+    global _diagnostics_captured  # noqa: PLW0603 - session-wide flag so diagnostics are captured once per run
 
     if call.when == "call" and call.excinfo is not None:
         if isinstance(call.excinfo.value, HomeAssistantTimeoutError):
@@ -92,7 +93,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 @pytest.fixture(scope="session")
-def ha_image(request: pytest.FixtureRequest) -> Optional[str]:
+def ha_image(request: pytest.FixtureRequest) -> str | None:
     """Provide Home Assistant Docker image for integration tests.
 
     This fixture allows tests to override the Home Assistant Docker image via:
@@ -121,7 +122,7 @@ def ha_image(request: pytest.FixtureRequest) -> Optional[str]:
 
 
 @pytest.fixture(scope="session")
-def docker(request: pytest.FixtureRequest, ha_image: Optional[str]) -> Generator[DockerComposeManager, None, None]:
+def docker(request: pytest.FixtureRequest, ha_image: str | None) -> Generator[DockerComposeManager]:
     """Provide Docker Compose manager for integration tests.
 
     This fixture creates and starts Docker containers for Home Assistant,
@@ -142,7 +143,7 @@ def docker(request: pytest.FixtureRequest, ha_image: Optional[str]) -> Generator
     Yields:
         DockerComposeManager: Manager for Docker container lifecycle and file operations.
     """
-    global _diagnostics_captured
+    global _diagnostics_captured  # noqa: PLW0603 - session-wide flag so diagnostics are captured once per run
 
     # Get persistent entities path from pytest configuration if provided
     persistent_entities_path = request.config.getini("ha_persistent_entities_path")
@@ -163,7 +164,7 @@ def docker(request: pytest.FixtureRequest, ha_image: Optional[str]) -> Generator
     # Get exclude files from pytest configuration if provided
     exclude_files = request.config.getini("ha_exclude_files")
 
-    manager: Optional[DockerComposeManager] = None
+    manager: DockerComposeManager | None = None
     try:
         manager = DockerComposeManager(
             persistent_entities_path=persistent_entities_path,
@@ -256,7 +257,7 @@ def time_machine(docker: DockerComposeManager, home_assistant: HomeAssistant) ->
 
     def _apply_time_change(target_dt: datetime) -> None:
         if target_dt.tzinfo is None:
-            target_dt = target_dt.replace(tzinfo=timezone.utc)
+            target_dt = target_dt.replace(tzinfo=UTC)
         timestamp_str = target_dt.isoformat()
         home_assistant.ws_time_set(timestamp_str)
 
@@ -284,7 +285,7 @@ def time_machine(docker: DockerComposeManager, home_assistant: HomeAssistant) ->
         result = home_assistant.ws_time_get()
         return datetime.fromisoformat(result["timestamp"])
 
-    def _override_sun_callback(state: Optional[str] = None, elevation: Optional[float] = None, azimuth: Optional[float] = None) -> dict[str, Any]:
+    def _override_sun_callback(state: str | None = None, elevation: float | None = None, azimuth: float | None = None) -> dict[str, Any]:
         return home_assistant.ws_sun_override(state=state, elevation=elevation, azimuth=azimuth)
 
     try:
@@ -292,7 +293,7 @@ def time_machine(docker: DockerComposeManager, home_assistant: HomeAssistant) ->
             apply_time_change=_apply_time_change,
             advance_time=_advance_time,
             get_current_time_ws=_get_current_time_ws,
-            get_entity_state=lambda entity_id: home_assistant.get_state(entity_id),
+            get_entity_state=home_assistant.get_state,
             timezone=timezone_str,
             override_sun_callback=_override_sun_callback,
         )
@@ -329,7 +330,7 @@ def _skip_if_unresponsive(request: pytest.FixtureRequest) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None, None, None]:
+def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
     """Auto-cleanup fixture that removes test entities and restores entity config after each test.
 
     This fixture automatically runs after every test function (autouse=True) and:

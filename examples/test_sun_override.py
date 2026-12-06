@@ -218,5 +218,5 @@ class TestSunOverride:
         time_machine: TimeMachine,
     ) -> None:
         """Test that override_sun with no arguments raises ValueError."""
-        with pytest.raises(ValueError, match="state.*elevation"):
+        with pytest.raises(ValueError, match=r"state.*elevation"):
             time_machine.override_sun()

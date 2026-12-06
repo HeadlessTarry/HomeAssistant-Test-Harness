@@ -1,11 +1,13 @@
 """Home Assistant API client."""
 
+import contextlib
 import json
 import logging
 import time
-from datetime import date, datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta, timezone
 from datetime import time as dt_time
-from typing import Any, Callable, NoReturn, Optional, Union, overload
+from typing import Any, NoReturn, overload
 from urllib.parse import urlparse, urlunparse
 from zoneinfo import ZoneInfo
 
@@ -50,13 +52,13 @@ class HomeAssistant:
         self._timeout = timeout
         self._created_entities: set[str] = set()
         self._entity_original_config: dict[str, dict[str, Any]] = {}
-        self._entity_original_state: dict[str, Optional[dict[str, Any]]] = {}
+        self._entity_original_state: dict[str, dict[str, Any] | None] = {}
         self._frozen_entities: set[str] = set()
-        self._known_area_ids: Optional[set[str]] = None
-        self._known_label_ids: Optional[set[str]] = None
+        self._known_area_ids: set[str] | None = None
+        self._known_label_ids: set[str] | None = None
         self._is_unresponsive: bool = False
-        self._test_start_time: Optional[datetime] = None
-        self._tz: Optional[ZoneInfo] = None
+        self._test_start_time: datetime | None = None
+        self._tz: ZoneInfo | None = None
 
     @property
     def is_unresponsive(self) -> bool:
@@ -67,7 +69,7 @@ class HomeAssistant:
         """
         return self._is_unresponsive
 
-    def set_timezone(self, timezone_name: Optional[str]) -> None:
+    def set_timezone(self, timezone_name: str | None) -> None:
         """Set the timezone for timestamp display in assertion diagnostics.
 
         Args:
@@ -83,7 +85,7 @@ class HomeAssistant:
         try:
             self._tz = ZoneInfo(timezone_name)
         except KeyError as e:
-            raise ValueError(f"Invalid timezone '{timezone_name}': {e}. Use a valid IANA timezone name such as 'Europe/London' or 'America/New_York'.")
+            raise ValueError(f"Invalid timezone '{timezone_name}': {e}. Use a valid IANA timezone name such as 'Europe/London' or 'America/New_York'.") from e
 
     def _handle_http_error(self, e: Exception, method: str, url: str) -> NoReturn:
         """Convert a requests exception to the appropriate harness exception. Always raises."""
@@ -102,7 +104,7 @@ class HomeAssistant:
             raise HomeAssistantClientError(f"Failed to {command} via WebSocket: unexpected result: {response}")
         return result
 
-    def set_state(self, entity_id: str, state: str, attributes: Optional[dict[str, Any]] = None) -> None:
+    def set_state(self, entity_id: str, state: str, attributes: dict[str, Any] | None = None) -> None:
         """Set the state and/or attributes of a Home Assistant entity.
 
         If the entity was created via ``given_an_entity()``, the update is routed through
@@ -131,7 +133,7 @@ class HomeAssistant:
 
         self._apply_state(entity_id, state, attributes)
 
-    def _apply_state(self, entity_id: str, state: str, attributes: Optional[dict[str, Any]] = None, *, _freeze: bool = True) -> None:
+    def _apply_state(self, entity_id: str, state: str, attributes: dict[str, Any] | None = None, *, _freeze: bool = True) -> None:
         """Apply state and/or attributes to an entity via the appropriate mechanism.
 
         Routes the state update through WebSocket for entities created via ``given_an_entity()``
@@ -181,7 +183,7 @@ class HomeAssistant:
         if _freeze:
             self._freeze_entity(entity_id)
 
-    def get_state(self, entity_id: str) -> Optional[dict[str, Any]]:
+    def get_state(self, entity_id: str) -> dict[str, Any] | None:
         """Get the state of an entity from Home Assistant.
 
         Args:
@@ -231,19 +233,19 @@ class HomeAssistant:
             self._handle_http_error(e, "GET", url)
 
     @overload
-    def assert_entity_state(self, entity_id: str, expected_state: str, expected_attributes: Optional[dict[str, Any]] = None, timeout: int = 5) -> None: ...
+    def assert_entity_state(self, entity_id: str, expected_state: str, expected_attributes: dict[str, Any] | None = None, timeout: int = 5) -> None: ...
 
     @overload
-    def assert_entity_state(self, entity_id: str, expected_state: Callable[[str], bool], expected_attributes: Optional[dict[str, Any]] = None, timeout: int = 5) -> None: ...
+    def assert_entity_state(self, entity_id: str, expected_state: Callable[[str], bool], expected_attributes: dict[str, Any] | None = None, timeout: int = 5) -> None: ...
 
     @overload
-    def assert_entity_state(self, entity_id: str, expected_state: None = None, expected_attributes: Optional[dict[str, Any]] = None, timeout: int = 5) -> None: ...
+    def assert_entity_state(self, entity_id: str, expected_state: None = None, expected_attributes: dict[str, Any] | None = None, timeout: int = 5) -> None: ...
 
     def assert_entity_state(
         self,
         entity_id: str,
-        expected_state: Union[str, Callable[[str], bool], None] = None,
-        expected_attributes: Optional[dict[str, Any]] = None,
+        expected_state: str | Callable[[str], bool] | None = None,
+        expected_attributes: dict[str, Any] | None = None,
         timeout: int = 5,
     ) -> None:
         """Assert that an entity is in the expected state and/or has the expected attributes.
@@ -290,10 +292,7 @@ class HomeAssistant:
             # Check if state matches expectation
             state_matches = True
             if expected_state is not None:
-                if callable(expected_state):
-                    state_matches = expected_state(current_state)
-                else:
-                    state_matches = current_state == expected_state
+                state_matches = expected_state(current_state) if callable(expected_state) else current_state == expected_state
 
             # Check if attributes match expectation
             attributes_match = True
@@ -355,7 +354,7 @@ class HomeAssistant:
         entity_id: str,
         expected_state: str,
         between: tuple[dt_time, dt_time],
-        expected_attributes: Optional[dict[str, Any]] = None,
+        expected_attributes: dict[str, Any] | None = None,
         require_full_duration: bool = False,
     ) -> list[dict[str, Any]]: ...
 
@@ -365,7 +364,7 @@ class HomeAssistant:
         entity_id: str,
         expected_state: Callable[[str], bool],
         between: tuple[dt_time, dt_time],
-        expected_attributes: Optional[dict[str, Any]] = None,
+        expected_attributes: dict[str, Any] | None = None,
         require_full_duration: bool = False,
     ) -> list[dict[str, Any]]: ...
 
@@ -469,7 +468,7 @@ class HomeAssistant:
         end_dt: datetime,
         min_time: dt_time,
         max_time: dt_time,
-    ) -> tuple[Optional[list[dict[str, Any]]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]]]:
         """Query history with retry logic to handle recorder flush delays.
 
         Args:
@@ -487,7 +486,7 @@ class HomeAssistant:
         """
         max_retries = 5
         retry_delay = 0.5
-        history: Optional[list[dict[str, Any]]] = None
+        history: list[dict[str, Any]] | None = None
         matching_entries: list[dict[str, Any]] = []
 
         for attempt in range(max_retries):
@@ -633,8 +632,8 @@ class HomeAssistant:
         reference_date = self._get_reference_date()
         local_tz = self._get_local_timezone()
 
-        start_dt = datetime.combine(reference_date, min_time, tzinfo=local_tz).astimezone(timezone.utc)
-        end_dt = datetime.combine(reference_date, max_time, tzinfo=local_tz).astimezone(timezone.utc)
+        start_dt = datetime.combine(reference_date, min_time, tzinfo=local_tz).astimezone(UTC)
+        end_dt = datetime.combine(reference_date, max_time, tzinfo=local_tz).astimezone(UTC)
 
         if min_time > max_time:
             end_dt += timedelta(days=1)
@@ -649,17 +648,15 @@ class HomeAssistant:
         Returns:
             A date object representing the reference date.
         """
-        try:
+        with contextlib.suppress(Exception):
             fake_time_result = self.ws_time_get()
             fake_timestamp = fake_time_result.get("timestamp")
             if fake_timestamp:
                 fake_dt = datetime.fromisoformat(fake_timestamp)
                 if fake_dt.tzinfo is not None:
-                    fake_dt = fake_dt.astimezone(timezone.utc)
+                    fake_dt = fake_dt.astimezone(UTC)
                 return fake_dt.date()
-        except Exception:
-            pass
-        return datetime.now(timezone.utc).date()
+        return datetime.now(UTC).date()
 
     def _get_local_timezone(self) -> ZoneInfo | timezone:
         """Get the local timezone configured in Home Assistant.
@@ -667,14 +664,12 @@ class HomeAssistant:
         Returns:
             A timezone object representing the configured local timezone, or UTC if not configured.
         """
-        try:
+        with contextlib.suppress(Exception):
             ha_config = self.get_config()
             tz_name = ha_config.get("time_zone")
             if tz_name:
                 return ZoneInfo(tz_name)
-        except Exception:
-            pass
-        return timezone.utc
+        return UTC
 
     def _filter_history_entries(
         self,
@@ -696,9 +691,8 @@ class HomeAssistant:
         """
         matching = [entry for entry in history if self._entry_matches_expectations(entry, expected_state, expected_attributes)]
 
-        if require_full_duration and matching:
-            if not self._check_full_duration(history, matching):
-                return []
+        if require_full_duration and matching and not self._check_full_duration(history, matching):
+            return []
 
         return matching
 
@@ -818,10 +812,8 @@ class HomeAssistant:
         first_history_ts = self._parse_history_timestamp(history[0])
         # If the first matching entry is the first entry in the history, the entity was
         # created during the window (or at the window start) in the expected state.
-        if first_match_ts == first_history_ts:
-            return True
         # Otherwise, the entity existed before the window and changed state during it.
-        return False
+        return first_match_ts == first_history_ts
 
     def _parse_history_timestamp(self, entry: dict[str, Any]) -> datetime:
         """Parse a timestamp from a history entry.
@@ -838,7 +830,7 @@ class HomeAssistant:
         ts_str = entry.get("last_changed", entry.get("last_updated", ""))
         ts = datetime.fromisoformat(ts_str)
         if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=timezone.utc)
+            ts = ts.replace(tzinfo=UTC)
         return ts
 
     def _format_window_history(self, history: list[dict[str, Any]], start_dt: datetime) -> str:
@@ -878,11 +870,11 @@ class HomeAssistant:
 
         return "\n".join(lines)
 
-    def _get_state_history(self, entity_id: str, start_time: datetime, end_time: datetime) -> Optional[list[dict[str, Any]]]:
+    def _get_state_history(self, entity_id: str, start_time: datetime, end_time: datetime) -> list[dict[str, Any]] | None:
         if start_time.tzinfo is None:
-            start_time = start_time.astimezone(timezone.utc)
+            start_time = start_time.astimezone(UTC)
         if end_time.tzinfo is None:
-            end_time = end_time.astimezone(timezone.utc)
+            end_time = end_time.astimezone(UTC)
 
         url = f"{self._base_url}/api/history/period/{start_time.isoformat()}"
         params = {"filter_entity_id": entity_id, "end": end_time.isoformat()}
@@ -913,18 +905,12 @@ class HomeAssistant:
         except Exception:
             ts = test_start_time
 
-        if ts.tzinfo is not None:
-            ts_utc = ts.astimezone(timezone.utc).replace(tzinfo=None)
-        else:
-            ts_utc = ts
+        ts_utc = ts.astimezone(UTC).replace(tzinfo=None) if ts.tzinfo is not None else ts
 
         relative = (ts_utc - test_start_time).total_seconds()
         relative_str = f"+{relative:.1f}s" if relative >= 0 else f"{relative:.1f}s"
 
-        if ts.tzinfo is not None and self._tz is not None:
-            ts_display = ts.astimezone(self._tz).replace(tzinfo=None)
-        else:
-            ts_display = ts_utc
+        ts_display = ts.astimezone(self._tz).replace(tzinfo=None) if ts.tzinfo is not None and self._tz is not None else ts_utc
 
         absolute_str = ts_display.strftime("%H:%M:%S")
         return absolute_str, relative_str
@@ -950,7 +936,7 @@ class HomeAssistant:
             return " [created]"
         return ""
 
-    def _format_state_history(self, history: Optional[list[dict[str, Any]]], test_start_time: datetime) -> str:
+    def _format_state_history(self, history: list[dict[str, Any]] | None, test_start_time: datetime) -> str:
         if history is None:
             return "State change history unavailable."
         if not history:
@@ -1034,7 +1020,7 @@ class HomeAssistant:
         self._created_entities.discard(entity_id)
         self._entity_original_state.pop(entity_id, None)
 
-    def call_action(self, domain: str, action: str, data: Optional[dict[str, Any]] = None) -> None:
+    def call_action(self, domain: str, action: str, data: dict[str, Any] | None = None) -> None:
         """Call a Home Assistant action (service).
 
         Args:
@@ -1055,7 +1041,7 @@ class HomeAssistant:
         except requests.RequestException as e:
             self._handle_http_error(e, "POST", url)
 
-    def call_action_with_response(self, domain: str, action: str, data: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def call_action_with_response(self, domain: str, action: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
         """Call a Home Assistant action (service) and return its response.
 
         Args:
@@ -1079,7 +1065,7 @@ class HomeAssistant:
                 raise HomeAssistantClientError(f"Failed to call action {domain}.{action} at {url}: {response.status_code} {response.reason}\n" + f"Response body: {response.text}")
             response_json = response.json()
             service_response = response_json.get("service_response", response_json)
-            assert isinstance(service_response, dict)
+            assert isinstance(service_response, dict)  # noqa: S101 - narrows the type for mypy; the HA API always returns an object here
             return dict(service_response)
         except requests.RequestException as e:
             if isinstance(e, HomeAssistantClientError):
@@ -1202,7 +1188,7 @@ class HomeAssistant:
             # (e.g. waiting for a platform to become ready on the first entity/create call).
             # Without this split, ws.connect(timeout=60) sets sock.settimeout(60) globally,
             # and all three recv() calls independently inherit that ceiling — worst case
-            # 3 × 60 s = 180 s before a connection problem surfaces.
+            # 3 x 60 s = 180 s before a connection problem surfaces.
             ws.sock.settimeout(10)  # type: ignore[union-attr]
 
             # Receive auth_required
@@ -1226,9 +1212,9 @@ class HomeAssistant:
             response: dict[str, Any] = json.loads(ws.recv())
             return response
         except websocket.WebSocketTimeoutException as e:
-            raise HomeAssistantTimeoutError(f"Home Assistant request timed out: WebSocket error communicating with Home Assistant at {ws_url}: {e}")
+            raise HomeAssistantTimeoutError(f"Home Assistant request timed out: WebSocket error communicating with Home Assistant at {ws_url}: {e}") from e
         except websocket.WebSocketException as e:
-            raise HomeAssistantClientError(f"WebSocket error communicating with Home Assistant at {ws_url}: {e}")
+            raise HomeAssistantClientError(f"WebSocket error communicating with Home Assistant at {ws_url}: {e}") from e
         finally:
             ws.close()
 
@@ -1261,7 +1247,7 @@ class HomeAssistant:
             "area_id": result.get("area_id"),
         }
 
-    def _update_entity_registry(self, entity_id: str, area: Optional[str] = _UNSET, labels: Optional[list[str]] = _UNSET) -> None:
+    def _update_entity_registry(self, entity_id: str, area: str | None = _UNSET, labels: list[str] | None = _UNSET) -> None:
         """Send a single entity-registry update containing only the specified fields.
 
         Builds a ``config/entity_registry/update`` payload from the supplied arguments,
@@ -1388,8 +1374,8 @@ class HomeAssistant:
     def _given_entity_has(
         self,
         entity_id: str,
-        area: Optional[str] = _UNSET,
-        labels: Optional[list[str]] = _UNSET,
+        area: str | None = _UNSET,
+        labels: list[str] | None = _UNSET,
     ) -> None:
         """Assign an area and/or labels to an entity for testing purposes, with automatic rollback.
 

@@ -11,8 +11,8 @@ import subprocess
 import tempfile
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Optional
 
 import requests
 import yaml
@@ -85,7 +85,7 @@ class DockerComposeManager:
     Docker assigns ephemeral ports automatically to enable parallel test runs.
     """
 
-    def __init__(self, persistent_entities_path: Optional[str] = None, ha_image: Optional[str] = None, exclude_files: Optional[list[str]] = None) -> None:
+    def __init__(self, persistent_entities_path: str | None = None, ha_image: str | None = None, exclude_files: list[str] | None = None) -> None:
         """Initialize the Docker Compose manager.
 
         Sets up paths and generates a unique run ID for container isolation.
@@ -136,8 +136,8 @@ class DockerComposeManager:
         self._containers: dict[str, DockerContainer] = {}
 
         # Persistent entities configuration
-        self._persistent_entities_path: Optional[Path] = None
-        self._staged_ha_config_root: Optional[Path] = None
+        self._persistent_entities_path: Path | None = None
+        self._staged_ha_config_root: Path | None = None
 
         # Load and validate persistent entities if provided
         if persistent_entities_path:
@@ -164,12 +164,12 @@ class DockerComposeManager:
 
         # Try to read and validate it's valid YAML with a suitable top-level structure
         try:
-            with open(entity_file, "r") as f:
+            with Path(entity_file).open() as f:
                 data = yaml.safe_load(f)
         except OSError as e:
-            raise PersistentEntityError(f"Cannot read persistent entities file {entity_file}: {e}")
+            raise PersistentEntityError(f"Cannot read persistent entities file {entity_file}: {e}") from e
         except yaml.YAMLError as e:
-            raise PersistentEntityError(f"Invalid YAML in persistent entities file {entity_file}: {e}")
+            raise PersistentEntityError(f"Invalid YAML in persistent entities file {entity_file}: {e}") from e
 
         # Home Assistant expects persistent entities packages to be defined as a non-empty mapping
         # at the top level. Empty files, lists, scalars, or other structures will cause startup
@@ -296,7 +296,7 @@ class DockerComposeManager:
         except PersistentEntityError:
             raise
         except (OSError, shutil.Error) as e:
-            raise PersistentEntityError(f"Failed to stage Home Assistant configuration: {e}")
+            raise PersistentEntityError(f"Failed to stage Home Assistant configuration: {e}") from e
         finally:
             if not success and staging_dir.exists():
                 shutil.rmtree(staging_dir, ignore_errors=True)
@@ -326,7 +326,7 @@ class DockerComposeManager:
         config_file = staged_config_root / "configuration.yaml"
 
         try:
-            with open(config_file, "r") as f:
+            with Path(config_file).open() as f:
                 content = f.read()
 
             # Quick check: if the entry is already present, skip parsing.
@@ -340,13 +340,13 @@ class DockerComposeManager:
             try:
                 root_node = yaml.compose(content, Loader=yaml.SafeLoader)
             except yaml.YAMLError as e:
-                raise PersistentEntityError(f"Failed to parse configuration.yaml: {e}")
+                raise PersistentEntityError(f"Failed to parse configuration.yaml: {e}") from e
 
             lines = content.splitlines()
 
             # Find the top-level homeassistant key node.
-            ha_key_node: Optional[yaml.ScalarNode] = None
-            ha_val_node: Optional[yaml.Node] = None
+            ha_key_node: yaml.ScalarNode | None = None
+            ha_val_node: yaml.Node | None = None
             if isinstance(root_node, yaml.MappingNode):
                 for key_node, val_node in root_node.value:
                     if isinstance(key_node, yaml.ScalarNode) and key_node.value == "homeassistant":
@@ -399,14 +399,14 @@ class DockerComposeManager:
                 # No homeassistant key — append a minimal homeassistant.packages block.
                 new_content = content.rstrip() + f"\n\n# Harness: Include persistent entities package\nhomeassistant:\n  packages:\n    test_harness: !include {entities_filename}\n"
 
-            with open(config_file, "w") as f:
+            with Path(config_file).open("w") as f:
                 f.write(new_content)
 
             logger.debug(f"Patched configuration.yaml with homeassistant.packages.test_harness for {entities_filename}")
         except PersistentEntityError:
             raise
         except OSError as e:
-            raise PersistentEntityError(f"Failed to patch configuration.yaml with persistent entities: {e}")
+            raise PersistentEntityError(f"Failed to patch configuration.yaml with persistent entities: {e}") from e
 
     @staticmethod
     def _block_end_line(node: yaml.Node) -> int:
@@ -415,7 +415,7 @@ class DockerComposeManager:
         end_col: int = node.end_mark.column
         return end_line if end_col == 0 else end_line + 1
 
-    def _patch_packages_in_mapping(self, content: str, ha_mapping_node: yaml.MappingNode, entities_filename: str) -> Optional[str]:
+    def _patch_packages_in_mapping(self, content: str, ha_mapping_node: yaml.MappingNode, entities_filename: str) -> str | None:
         """Find and patch the packages key in a homeassistant block mapping.
 
         Handles all packages value forms: null/empty (inserts entry), block mapping
@@ -438,8 +438,8 @@ class DockerComposeManager:
         lines = content.splitlines()
 
         # Find the packages key in the mapping.
-        pkg_key_node: Optional[yaml.ScalarNode] = None
-        pkg_val_node: Optional[yaml.Node] = None
+        pkg_key_node: yaml.ScalarNode | None = None
+        pkg_val_node: yaml.Node | None = None
         for key_node, val_node in ha_mapping_node.value:
             if isinstance(key_node, yaml.ScalarNode) and key_node.value == "packages":
                 pkg_key_node = key_node
@@ -509,7 +509,7 @@ class DockerComposeManager:
             PersistentEntityError: If the file cannot be read, parsed, or patched.
         """
         try:
-            with open(include_file, "r") as f:
+            with Path(include_file).open() as f:
                 content = f.read()
 
             if f"test_harness: !include {entities_filename}" in content:
@@ -519,7 +519,7 @@ class DockerComposeManager:
             try:
                 root_node = yaml.compose(content, Loader=yaml.SafeLoader)
             except yaml.YAMLError as e:
-                raise PersistentEntityError(f"Failed to parse homeassistant include file {include_file.name}: {e}")
+                raise PersistentEntityError(f"Failed to parse homeassistant include file {include_file.name}: {e}") from e
 
             if not isinstance(root_node, yaml.MappingNode) or root_node.flow_style:
                 raise PersistentEntityError(
@@ -532,14 +532,14 @@ class DockerComposeManager:
             if new_content is None:
                 return
 
-            with open(include_file, "w") as f:
+            with Path(include_file).open("w") as f:
                 f.write(new_content)
 
             logger.debug(f"Patched {include_file.name} with homeassistant.packages.test_harness for {entities_filename}")
         except PersistentEntityError:
             raise
         except OSError as e:
-            raise PersistentEntityError(f"Failed to patch homeassistant include file {include_file.name}: {e}")
+            raise PersistentEntityError(f"Failed to patch homeassistant include file {include_file.name}: {e}") from e
 
     def _inject_custom_integration(self, staging_dir: Path) -> None:
         """Copy the bundled ha_test_harness custom integration into the staged config directory.
@@ -563,7 +563,7 @@ class DockerComposeManager:
             shutil.copytree(src, dst, dirs_exist_ok=True)
             logger.debug(f"Injected ha_test_harness custom integration into: {dst}")
         except (OSError, shutil.Error) as e:
-            raise PersistentEntityError(f"Failed to inject ha_test_harness custom integration: {e}")
+            raise PersistentEntityError(f"Failed to inject ha_test_harness custom integration: {e}") from e
 
     def _inject_ha_test_harness_config(self, staging_dir: Path) -> None:
         """Append 'ha_test_harness:' top-level key to configuration.yaml if not already present.
@@ -584,7 +584,7 @@ class DockerComposeManager:
                 config_file.write_text(content.rstrip() + "\n\nha_test_harness:\n")
                 logger.debug("Appended ha_test_harness: to configuration.yaml")
         except OSError as e:
-            raise PersistentEntityError(f"Failed to inject ha_test_harness config into configuration.yaml: {e}")
+            raise PersistentEntityError(f"Failed to inject ha_test_harness config into configuration.yaml: {e}") from e
 
     def _detect_ha_config_root(self) -> Path:
         """Detect the Home Assistant configuration root directory.
@@ -602,7 +602,7 @@ class DockerComposeManager:
             logger.debug(f"Using Home Assistant root from HOME_ASSISTANT_CONFIG_ROOT: {ha_root}")
             return ha_root
 
-        ha_root = Path(os.getcwd()) / "home_assistant"
+        ha_root = Path.cwd() / "home_assistant"
         logger.debug(f"HOME_ASSISTANT_CONFIG_ROOT not set, using default 'home_assistant' subdirectory as Home Assistant root: {ha_root}")
         return ha_root
 
@@ -662,9 +662,9 @@ class DockerComposeManager:
             # Include container logs for debugging
             error_msg += f"\n\n{self.get_container_diagnostics()}"
 
-            raise DockerError(error_msg)
-        except FileNotFoundError:
-            raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.")
+            raise DockerError(error_msg) from e
+        except FileNotFoundError as err:
+            raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.") from err
 
     def stop(self) -> None:
         """Stop the Docker Compose test environment.
@@ -762,7 +762,7 @@ class DockerComposeManager:
         except Exception as e:
             logs.append(f"** ERROR ** Failed to test network reachability: {e}")
 
-    def _require_ha_container(self, logs: list[str], purpose: str) -> Optional[DockerContainer]:
+    def _require_ha_container(self, logs: list[str], purpose: str) -> DockerContainer | None:
         """Get the HA container or log an error and return None."""
         ha_container = self._get_container("homeassistant")
         if not ha_container:
@@ -773,6 +773,7 @@ class DockerComposeManager:
         """Execute a command inside a container and return the output."""
         result = subprocess.run(
             ["docker", "exec", container.name, "sh", "-c", cmd],
+            check=False,
             capture_output=True,
             text=True,
         )
@@ -888,6 +889,7 @@ class DockerComposeManager:
             for flag, label in log_flags:
                 result = subprocess.run(
                     ["docker", "logs", flag, ha_container.container_id],
+                    check=False,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -915,7 +917,7 @@ class DockerComposeManager:
         except Exception as e:
             logs.append(f"\n** ERROR ** Failed to collect process state: {e}")
 
-    def get_container_diagnostics(self, test_name: Optional[str] = None, test_duration: Optional[float] = None) -> str:
+    def get_container_diagnostics(self, test_name: str | None = None, test_duration: float | None = None) -> str:
         """Dump logs and diagnostic information from all containers.
 
         Captures:
@@ -1053,9 +1055,9 @@ class DockerComposeManager:
             error_msg = f"Failed to read file {file_path} from container {container.name}: {e}"
             if e.stderr:
                 error_msg += f"\nStderr: {e.stderr}"
-            raise DockerError(error_msg)
-        except FileNotFoundError:
-            raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.")
+            raise DockerError(error_msg) from e
+        except FileNotFoundError as err:
+            raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.") from err
 
     def write_container_file(self, service: str, file_path: str, content: str) -> None:
         """Write content to a file in a running container.
@@ -1102,9 +1104,9 @@ class DockerComposeManager:
             error_msg = f"Failed to write file {file_path} to container {container.name}: {e}"
             if e.stderr:
                 error_msg += f"\nStderr: {e.stderr}"
-            raise DockerError(error_msg)
-        except FileNotFoundError:
-            raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.")
+            raise DockerError(error_msg) from e
+        except FileNotFoundError as err:
+            raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.") from err
 
     def _refresh_container_details(self) -> dict[str, DockerContainer]:
         """Retrieve details of all running containers in the Docker Compose project.
@@ -1146,6 +1148,7 @@ class DockerComposeManager:
                 # Get container logs (no tail limit for stopped/failed containers)
                 logs_result = subprocess.run(
                     ["docker", "logs", "--tail=200", container_id],
+                    check=False,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -1172,7 +1175,7 @@ class DockerComposeManager:
             logger.warning(f"Failed to get container details: {e}")
             return {}
 
-    def _get_container(self, service: str) -> Optional[DockerContainer]:
+    def _get_container(self, service: str) -> DockerContainer | None:
         """Get the DockerContainer object for a given service.
 
         Args:

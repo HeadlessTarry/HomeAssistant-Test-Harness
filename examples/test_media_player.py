@@ -1,6 +1,6 @@
 """Tests for media player service call mocking."""
 
-from pytest import approx
+import pytest
 
 from ha_integration_test_harness import HomeAssistant
 
@@ -169,7 +169,7 @@ class TestVolumeControls:
         home_assistant.assert_entity_state(
             "media_player.test_speaker",
             "playing",
-            expected_attributes={"volume_level": approx(0.5)},
+            expected_attributes={"volume_level": pytest.approx(0.5)},
         )
 
     def test_volume_up(self, home_assistant: HomeAssistant) -> None:
@@ -186,7 +186,7 @@ class TestVolumeControls:
         home_assistant.assert_entity_state(
             "media_player.test_speaker",
             "playing",
-            expected_attributes={"volume_level": approx(0.6)},
+            expected_attributes={"volume_level": pytest.approx(0.6)},
         )
 
     def test_volume_down(self, home_assistant: HomeAssistant) -> None:
@@ -203,7 +203,7 @@ class TestVolumeControls:
         home_assistant.assert_entity_state(
             "media_player.test_speaker",
             "playing",
-            expected_attributes={"volume_level": approx(0.4)},
+            expected_attributes={"volume_level": pytest.approx(0.4)},
         )
 
     def test_volume_mute(self, home_assistant: HomeAssistant) -> None:

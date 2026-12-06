@@ -7,7 +7,7 @@ scheduled timers are fired when time is advanced.
 Run with: pytest examples/test_websocket_time_control.py -v
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from ha_integration_test_harness import HomeAssistant, TimeMachine
 
@@ -34,7 +34,7 @@ class TestWebSocketTimeControl:
 
     def test_time_set_changes_fake_time(self, home_assistant: HomeAssistant) -> None:
         """Test that time/set changes the fake time to an absolute value."""
-        target = datetime(2027, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        target = datetime(2027, 6, 15, 12, 0, 0, tzinfo=UTC)
         result = home_assistant.ws_time_set(target.isoformat())
 
         assert "timestamp" in result
@@ -68,7 +68,7 @@ class TestWebSocketTimeControl:
 
     def test_time_set_affects_ha_sensor(self, home_assistant: HomeAssistant) -> None:
         """Test that setting time via WebSocket affects HA's sensor.current_datetime."""
-        target = datetime(2028, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        target = datetime(2028, 1, 1, 0, 0, 0, tzinfo=UTC)
         home_assistant.ws_time_set(target.isoformat())
 
         home_assistant.assert_entity_state(
@@ -173,7 +173,7 @@ class TestWebSocketTimeControl:
         # clock backwards leaves them armed in the future, so entities driven by a
         # time_pattern trigger (such as sensor.current_datetime) would legitimately
         # keep reporting their last value.
-        target_utc = (self.get_fake_time(home_assistant) + timedelta(days=365)).replace(hour=12, minute=0, second=0, microsecond=0, tzinfo=timezone.utc)
+        target_utc = (self.get_fake_time(home_assistant) + timedelta(days=365)).replace(hour=12, minute=0, second=0, microsecond=0, tzinfo=UTC)
         home_assistant.ws_time_set(target_utc.isoformat())
 
         # Verify the time was set correctly
@@ -187,7 +187,7 @@ class TestWebSocketTimeControl:
     def test_large_time_jump_across_months(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
         """Test that large time jumps across month boundaries work correctly."""
         # Set time to end of January
-        target = datetime(2027, 1, 31, 23, 0, 0, tzinfo=timezone.utc)
+        target = datetime(2027, 1, 31, 23, 0, 0, tzinfo=UTC)
         home_assistant.ws_time_set(target.isoformat())
 
         # Jump forward 2 days (should cross into March)

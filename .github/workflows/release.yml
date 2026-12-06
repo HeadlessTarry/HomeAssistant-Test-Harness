@@ -1,7 +1,7 @@
 ---
 name: Create Release
 
-on: # yamllint disable-line rule:truthy
+on:  # yamllint disable-line rule:truthy
   workflow_dispatch:
     inputs:
       version:
@@ -14,6 +14,13 @@ on: # yamllint disable-line rule:truthy
         type: boolean
         default: true
 
+permissions: {}
+
+# Releases run one at a time, in order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   create_release:
     runs-on: ubuntu-latest
@@ -23,18 +30,21 @@ jobs:
     steps:
       - name: 🔑 Authenticate as Release Manager
         id: release-manager-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_MANAGER_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_MANAGER_PRIVATE_KEY }}
+          # Only what pushing the version bump and creating the release need.
+          permission-contents: write
 
       - name: ⤵️ Checkout repository
-        uses: actions/checkout@v7
+        # zizmor: ignore[artipacked] the release job pushes the version bump to main as the release manager App, so it keeps the checkout credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           token: ${{ steps.release-manager-token.outputs.token }}
 
       - name: 🐍 Set up Python and uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           enable-cache: true
 

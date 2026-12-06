@@ -1,104 +1,17 @@
 ---
-name: 🔒 Weekly Dependency Refresh
+name: Update Dependencies
 
-# Complements Dependabot (uv ecosystem) which handles security PRs for direct
-# dependencies declared in pyproject.toml.
-#
-# Dependabot cannot update transitive dependencies when the parent dependency
-# constrains the version range (e.g. homeassistant pins aiohttp<3.12). This is
-# a known limitation — see https://github.com/dependabot/dependabot-core/issues/10478
-#
-# This workflow runs `uv lock --upgrade` to bump ALL dependencies (direct and
-# transitive) to their latest COMPATIBLE versions within existing constraints,
-# plus non-security housekeeping bumps that Dependabot would never raise.
-#
-# IMPORTANT: Neither Dependabot nor this workflow can push a transitive dep
-# beyond its parent's version upper bound. Resolving those vulnerabilities
-# requires upgrading the parent dependency (e.g. homeassistant).
-
-on: # yamllint disable-line rule:truthy
+# yamllint disable-line rule:truthy
+on:
   schedule:
-    - cron: '0 3 * * 1'   # Monday 03:00 UTC
+    - cron: "0 6 * * 1"
   workflow_dispatch:
+
+permissions: {}
 
 jobs:
   update-deps:
-    name: 🔒 Refresh lockfile
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: 🔑 Authenticate
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ vars.AUTO_PRS_CLIENT_ID }}
-          private-key: ${{ secrets.AUTO_PRS_PRIVATE_KEY }}
-
-      - name: ⤵️ Checkout repository
-        uses: actions/checkout@v7
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-
-      - name: 🛠️ Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
-
-      - name: 🧹 Close previous refresh PRs
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |-
-          for pr_number in $(gh pr list \
-            --state open \
-            --json number,title \
-            --jq '.[] | select(.title | startswith("chore: weekly dependency refresh")) | .number'); do
-            echo "Closing previous PR #$pr_number"
-            gh pr close "$pr_number" --delete-branch
-          done
-
-      - name: 🔒 Upgrade all compatible dependencies
-        run: uv lock --upgrade
-
-      - name: ✅ Verify lockfile resolves
-        run: uv sync --all-extras --frozen
-
-      - name: 📝 Detect changes
-        id: diff
-        run: |-
-          if git diff --quiet uv.lock; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: 📤 Create Pull Request
-        if: steps.diff.outputs.changed == 'true'
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |-
-          BRANCH="deps/weekly-refresh-$(date +%Y-%m-%d)"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
-          git add uv.lock
-          git commit -m "chore: weekly dependency refresh"
-          git push --force origin "$BRANCH"
-          gh pr create \
-            --title "chore: weekly dependency refresh" \
-            --body "Weekly lockfile refresh via \`uv lock --upgrade\` — bumps all
-              dependencies to their latest compatible versions within existing
-              constraints.
-
-              Dependabot (uv ecosystem) handles security PRs for direct dependencies.
-              This workflow covers:
-
-              - Transitive dependency bumps within parent-constrained ranges
-              - Non-security housekeeping updates Dependabot won't raise
-              - Keeping uv.lock fresh across all resolution markers
-
-              **Note:** Transitive deps pinned by a parent (e.g. aiohttp pinned by
-              homeassistant) cannot exceed the parent's version upper bound. Resolving
-              those vulnerabilities requires upgrading the parent dependency." \
-            --label dependabot:dependencies \
-            --base main \
-            --head "$BRANCH"
+    uses: HeadlessTarry/.github/.github/workflows/update-deps.yml@1fc19894616cddf9669fc38cc8fc40d20d93c0e4
+    permissions: {}
+    secrets:
+      AUTO_PRS_PRIVATE_KEY: ${{ secrets.AUTO_PRS_PRIVATE_KEY }}

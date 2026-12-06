@@ -21,12 +21,13 @@ WebSocket commands exposed:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import heapq
 import logging
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import hass_wrapper
@@ -162,13 +163,11 @@ def _get_sun_entity_instance(hass: HomeAssistant) -> Any:
     The Sun entity is stored as config_entry.runtime_data, not in hass.data["sun"].
     Returns None if not found.
     """
-    try:
+    with contextlib.suppress(Exception):
         for entry in hass.config_entries.async_entries("sun"):
             runtime_data = getattr(entry, "runtime_data", None)
             if runtime_data is not None:
                 return runtime_data
-    except Exception:  # noqa: BLE001
-        pass
     return None
 
 
@@ -366,7 +365,7 @@ def _apply_time_monkey_patch() -> None:
         return float(hass_wrapper.get_fake_time())
 
     def _fake_utcnow() -> datetime:
-        return datetime.fromtimestamp(_fake_time(), timezone.utc)
+        return datetime.fromtimestamp(_fake_time(), UTC)
 
     def _fake_now(time_zone: Any = None) -> datetime:
         import homeassistant.util.dt as dt_util_module
@@ -548,7 +547,7 @@ async def ws_create_entity(hass: HomeAssistant, connection: ActiveConnection, ms
     if not platform_event.is_set():
         try:
             await asyncio.wait_for(platform_event.wait(), timeout=_PLATFORM_READY_TIMEOUT)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             connection.send_error(msg["id"], "platform_timeout", f"Platform {domain!r} not ready after {_PLATFORM_READY_TIMEOUT}s")
             return
 
@@ -567,10 +566,8 @@ async def ws_create_entity(hass: HomeAssistant, connection: ActiveConnection, ms
     if actual_entity_id != entity_id:
         # HA assigned a different entity_id (e.g. due to conflict).  Clean up and report.
         _LOGGER.error("[ha_test_harness] Requested entity_id %r but HA assigned %r — possible conflict", entity_id, actual_entity_id)
-        try:
+        with contextlib.suppress(Exception):
             await entity.async_remove(force_remove=True)
-        except Exception:  # noqa: BLE001
-            pass
         connection.send_error(msg["id"], "entity_id_conflict", f"Requested entity_id {entity_id!r} already taken; HA assigned {actual_entity_id!r}")
         return
 
@@ -630,13 +627,13 @@ async def ws_delete_entity(hass: HomeAssistant, connection: ActiveConnection, ms
 
     try:
         await entity.async_remove(force_remove=True)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _LOGGER.warning("[ha_test_harness] Error removing entity %r from platform: %s", entity_id, exc)
 
     try:
         registry = er.async_get(hass)
         registry.async_remove(entity_id)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _LOGGER.warning("[ha_test_harness] Error removing entity %r from registry: %s", entity_id, exc)
 
     connection.send_result(msg["id"], {"entity_id": entity_id})
@@ -709,10 +706,7 @@ async def ws_time_set(hass: HomeAssistant, connection: ActiveConnection, msg: di
 
     try:
         target_dt = datetime.fromisoformat(timestamp_str)
-        if target_dt.tzinfo is None:
-            target_dt = target_dt.replace(tzinfo=timezone.utc)
-        else:
-            target_dt = target_dt.astimezone(timezone.utc)
+        target_dt = target_dt.replace(tzinfo=UTC) if target_dt.tzinfo is None else target_dt.astimezone(UTC)
     except (ValueError, AttributeError) as e:
         connection.send_error(msg["id"], "invalid_timestamp", f"Invalid ISO 8601 timestamp: {timestamp_str!r}: {e}")
         return
@@ -754,7 +748,7 @@ async def ws_time_advance(hass: HomeAssistant, connection: ActiveConnection, msg
     current_time = hass_wrapper.get_fake_time()
     new_time = current_time + seconds
     hass_wrapper.set_fake_time(new_time)
-    new_dt = datetime.fromtimestamp(new_time, timezone.utc)
+    new_dt = datetime.fromtimestamp(new_time, UTC)
 
     _LOGGER.info("[ha_test_harness] Time advanced by %s seconds to %s", seconds, new_dt.isoformat())
 
@@ -776,7 +770,7 @@ async def ws_time_get(hass: HomeAssistant, connection: ActiveConnection, msg: di
     Returns the current frozen time as an ISO 8601 timestamp.
     """
     frozen_timestamp = hass_wrapper.get_fake_time()
-    fake_time = datetime.fromtimestamp(frozen_timestamp, timezone.utc)
+    fake_time = datetime.fromtimestamp(frozen_timestamp, UTC)
 
     connection.send_result(
         msg["id"],
