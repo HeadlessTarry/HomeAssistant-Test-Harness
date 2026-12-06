@@ -6,6 +6,7 @@ These tests need no Docker containers; they exercise file, subprocess and timezo
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -152,3 +153,43 @@ class TestSunPresetErrors:
         )
         with pytest.raises(TimeMachineError, match="Failed to parse sunrise time"):
             machine.advance_to_preset("sunrise")
+
+
+class TestStartAndStagingErrors:
+    def test_missing_config_root_raises_persistent_entity_error(self, tmp_path: Path) -> None:
+        manager = _make_manager()
+        manager._ha_config_root = tmp_path / "missing"
+        with pytest.raises(PersistentEntityError, match="Failed to stage Home Assistant configuration"):
+            manager._stage_ha_config_with_entities()
+
+    def test_start_without_docker_raises_docker_error(self, tmp_path: Path) -> None:
+        manager = _make_manager()
+        manager._ha_image = None
+        manager._containers_dir = str(tmp_path)
+        with (
+            patch.object(manager, "_stage_ha_config_with_entities", return_value=tmp_path),
+            patch("ha_integration_test_harness.docker_manager.subprocess.run", side_effect=FileNotFoundError),
+            pytest.raises(DockerError, match="'docker' command not found"),
+        ):
+            manager.start()
+
+
+class TestIncludeFilePatching:
+    def test_packages_mapping_gains_the_test_harness_entry(self, tmp_path: Path) -> None:
+        include = tmp_path / "homeassistant.yaml"
+        include.write_text("packages:\n  other: !include other.yaml\n")
+        _make_manager()._patch_homeassistant_include_file(include, "entities.yaml")
+        assert "test_harness: !include entities.yaml" in include.read_text()
+
+    def test_write_failure_raises_persistent_entity_error(self, tmp_path: Path) -> None:
+        include = tmp_path / "homeassistant.yaml"
+        include.write_text("packages:\n  other: !include other.yaml\n")
+        real_open = Path.open
+
+        def open_read_only(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            if "w" in mode:
+                raise OSError("read-only file system")
+            return real_open(self, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", open_read_only), pytest.raises(PersistentEntityError, match="Failed to patch homeassistant include file"):
+            _make_manager()._patch_homeassistant_include_file(include, "entities.yaml")
