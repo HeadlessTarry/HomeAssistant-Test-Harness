@@ -47,4 +47,4 @@ dev = [
 
 ## 🔄 Continuous integration
 
-The CI workflow runs on every pull request, merge group and push to `main`. Its `✅ Checks` job runs `./run_checks.sh` and uploads `coverage.xml`, `🔍 SonarQube Scan` analyses it, and `🚦 Required Checks` is the gate the org checks ruleset requires.
+The CI workflow runs on every pull request and push to `main`. Its `✅ Checks` job runs `./run_checks.sh` and uploads `coverage.xml`, `🔍 SonarQube Scan` analyses it, and `🚦 Required Checks` is the gate the org checks ruleset requires.
