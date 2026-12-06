@@ -26,6 +26,7 @@ www/
 *.db*
 *.log*
 *.lock
+!uv.lock
 automations.yaml
 
 # Container shared volume

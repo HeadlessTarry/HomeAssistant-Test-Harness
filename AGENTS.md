@@ -7,6 +7,10 @@ This file provides guidance to AI agents when working with code in this reposito
 A pytest plugin (`ha_integration_test_harness`) for integration testing Home Assistant
 configurations using real Docker containers — no mocks.
 
+Cross-repo conventions (issues, labels, worktrees, commit messages, pull requests) live in the Home repo's [AGENTS.md](https://github.com/HeadlessTarry/Token-Effort/blob/main/AGENTS.md); this file does not restate them.
+
+Tests live in `examples/` rather than `tests/`: the examples are the harness's own integration tests and also show downstream users how to write theirs.
+
 ## 🚪 Gate
 
 **Before making changes:** run `./setup_dev_env.sh --skip-checks`.

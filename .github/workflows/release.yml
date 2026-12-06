@@ -43,7 +43,7 @@ jobs:
         with:
           token: ${{ steps.release-manager-token.outputs.token }}
 
-      - name: 🐍 Set up Python and uv
+      - name: 🛠️ Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           enable-cache: true
@@ -81,7 +81,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "Version is already set to $VERSION, skipping commit"
           else
-            git commit -m "Bump version to $VERSION"
+            git commit -m "chore: Bump version to $VERSION"
             git push
           fi
 
