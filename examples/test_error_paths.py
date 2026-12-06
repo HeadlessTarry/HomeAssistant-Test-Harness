@@ -12,8 +12,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ha_integration_test_harness import HomeAssistant
+from ha_integration_test_harness import conftest as harness_conftest
 from ha_integration_test_harness.docker_manager import DockerComposeManager, DockerContainer
-from ha_integration_test_harness.exceptions import DockerError, PersistentEntityError, TimeMachineError
+from ha_integration_test_harness.exceptions import DockerError, HomeAssistantTimeoutError, PersistentEntityError, TimeMachineError
 from ha_integration_test_harness.time_machine import TimeMachine
 
 
@@ -210,3 +211,46 @@ class TestIncludeFilePatching:
         monkeypatch.setattr(Path, "open", open_read_only)
         with pytest.raises(PersistentEntityError, match="Failed to patch homeassistant include file"):
             manager._patch_homeassistant_include_file(include, "entities.yaml")
+
+
+class TestTimeoutDiagnostics:
+    @staticmethod
+    def _item(home_assistant: MagicMock | None, docker_manager: MagicMock | None) -> MagicMock:
+        item = MagicMock()
+        item.nodeid = "examples/test_x.py::test_y"
+        item.session.stash = {harness_conftest._home_assistant_key: home_assistant, harness_conftest._docker_manager_key: docker_manager}
+        return item
+
+    def test_unreachable_home_assistant_logs_container_diagnostics_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(harness_conftest, "_diagnostics_captured", False)
+        home_assistant = MagicMock()
+        home_assistant.check_health.return_value = False
+        docker_manager = MagicMock()
+        item = self._item(home_assistant, docker_manager)
+        call = MagicMock(duration=1.5)
+
+        harness_conftest._capture_timeout_diagnostics(item, call)
+        harness_conftest._capture_timeout_diagnostics(item, call)
+
+        docker_manager.get_container_diagnostics.assert_called_once_with(test_name="examples/test_x.py::test_y", test_duration=1.5)
+        assert harness_conftest._diagnostics_captured is True
+
+    def test_healthy_home_assistant_logs_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(harness_conftest, "_diagnostics_captured", False)
+        home_assistant = MagicMock()
+        home_assistant.check_health.return_value = True
+        docker_manager = MagicMock()
+
+        harness_conftest._capture_timeout_diagnostics(self._item(home_assistant, docker_manager), MagicMock())
+
+        docker_manager.get_container_diagnostics.assert_not_called()
+
+    def test_timeout_failure_marks_the_session_as_failed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(harness_conftest, "_diagnostics_captured", True)
+        item = self._item(None, None)
+        call = MagicMock(when="call")
+        call.excinfo.value = HomeAssistantTimeoutError("timed out")
+
+        harness_conftest.pytest_runtest_makereport(item, call)
+
+        assert item.session.stash[harness_conftest._failure_key] is True
