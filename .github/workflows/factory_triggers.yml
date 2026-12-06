@@ -1,0 +1,44 @@
+---
+# The triggers workflow that connects a repository to the factory (ADR 0004, ADR 0020). A repository opts in by merging it as
+# .github/workflows/factory_triggers.yml; ForbiddenWorkshop's own copy is this file, unchanged (a test holds the two equal). It forwards each
+# pull request trigger to the Factory Orchestrator in HeadlessTarry/ForbiddenWorkshop and stays thin: no logic, no factory knowledge and no Port
+# credentials. The router trusts nothing it forwards: it reads the pull request, who opened it, its labels and who added them from GitHub. The
+# dispatch App's client ID and private key are an organisation Actions variable and secret. See docs/runbooks/factory-lines.md.
+name: Factory Triggers
+
+# yamllint disable-line rule:truthy
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, labeled, closed]
+
+permissions: {}
+
+jobs:
+  forward:
+    name: 📡 Forward the trigger to the factory orchestrator
+    runs-on: ubuntu-latest
+    # The factory never reviews a bot's pull request or a fork's, so their triggers cost nothing: no token is minted for them. The router
+    # checks both again from GitHub.
+    if: ${{ github.event.pull_request.user.type != 'Bot' && github.event.pull_request.head.repo.full_name == github.repository }}
+    permissions: {}
+    steps:
+      - name: 🔑 Authenticate as the factory dispatch App
+        id: dispatcher
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FACTORY_DISPATCH_CLIENT_ID }}
+          private-key: ${{ secrets.FACTORY_DISPATCH_PRIVATE_KEY }}
+          owner: HeadlessTarry
+          repositories: ForbiddenWorkshop
+          permission-actions: write
+      - name: 🔀 Dispatch the factory orchestrator
+        # The trigger's values reach the command only as quoted environment variable expansions, so none is ever parsed as shell. --ref
+        # names the orchestrator's branch, as without it gh first reads the default branch, which a token holding only actions: write may not.
+        env:
+          GH_TOKEN: ${{ steps.dispatcher.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+          TRIGGER: ${{ github.event_name }}.${{ github.event.action }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: |-
+          gh workflow run factory_orchestrator.yml --repo HeadlessTarry/ForbiddenWorkshop --ref main \
+            -f repository="$REPOSITORY" -f trigger="$TRIGGER" -f pull_request="$PULL_REQUEST"
