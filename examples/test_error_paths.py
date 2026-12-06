@@ -40,81 +40,95 @@ def _make_manager() -> DockerComposeManager:
 
 class TestPersistentEntitiesFile:
     def test_unreadable_file_raises_persistent_entity_error(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         entities = tmp_path / "entities.yaml"
         entities.write_text("sensor: []\n")
         with patch.object(Path, "open", side_effect=OSError("denied")), pytest.raises(PersistentEntityError, match="Cannot read"):
-            _make_manager()._validate_persistent_entities_file(str(entities))
+            manager._validate_persistent_entities_file(str(entities))
 
     def test_invalid_yaml_raises_persistent_entity_error(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         entities = tmp_path / "entities.yaml"
         entities.write_text("key: [unclosed\n")
         with pytest.raises(PersistentEntityError, match="Invalid YAML"):
-            _make_manager()._validate_persistent_entities_file(str(entities))
+            manager._validate_persistent_entities_file(str(entities))
 
 
 class TestStagedConfigurationPatching:
     def test_missing_configuration_yaml_raises(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         with pytest.raises(PersistentEntityError, match=r"Failed to patch configuration.yaml"):
-            _make_manager()._patch_configuration_yaml(tmp_path, "entities.yaml")
+            manager._patch_configuration_yaml(tmp_path, "entities.yaml")
 
     def test_unparseable_configuration_yaml_raises(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         (tmp_path / "configuration.yaml").write_text("homeassistant: [unclosed\n")
         with pytest.raises(PersistentEntityError, match=r"Failed to parse configuration.yaml"):
-            _make_manager()._patch_configuration_yaml(tmp_path, "entities.yaml")
+            manager._patch_configuration_yaml(tmp_path, "entities.yaml")
 
     def test_missing_include_file_raises(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         with pytest.raises(PersistentEntityError, match="Failed to patch homeassistant include file"):
-            _make_manager()._patch_homeassistant_include_file(tmp_path / "missing.yaml", "entities.yaml")
+            manager._patch_homeassistant_include_file(tmp_path / "missing.yaml", "entities.yaml")
 
     def test_unparseable_include_file_raises(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         include = tmp_path / "homeassistant.yaml"
         include.write_text("packages: [unclosed\n")
         with pytest.raises(PersistentEntityError, match="Failed to parse homeassistant include file"):
-            _make_manager()._patch_homeassistant_include_file(include, "entities.yaml")
+            manager._patch_homeassistant_include_file(include, "entities.yaml")
 
     def test_missing_configuration_yaml_blocks_harness_config_injection(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         with pytest.raises(PersistentEntityError, match="Failed to inject ha_test_harness config"):
-            _make_manager()._inject_ha_test_harness_config(tmp_path)
+            manager._inject_ha_test_harness_config(tmp_path)
 
     def test_copy_failure_blocks_custom_integration_injection(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         with (
             patch("ha_integration_test_harness.docker_manager.shutil.copytree", side_effect=OSError("disk full")),
             pytest.raises(PersistentEntityError, match="Failed to inject ha_test_harness custom integration"),
         ):
-            _make_manager()._inject_custom_integration(tmp_path)
+            manager._inject_custom_integration(tmp_path)
 
 
 class TestConfigRootDetection:
     def test_defaults_to_home_assistant_folder_in_working_directory(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        manager = _make_manager()
         monkeypatch.delenv("HOME_ASSISTANT_CONFIG_ROOT", raising=False)
         monkeypatch.chdir(tmp_path)
-        assert _make_manager()._detect_ha_config_root() == tmp_path / "home_assistant"
+        assert manager._detect_ha_config_root() == tmp_path / "home_assistant"
 
 
 class TestContainerFileTransfer:
     def test_read_failure_raises_docker_error_with_stderr(self) -> None:
+        manager = _make_manager()
         failure = subprocess.CalledProcessError(1, "docker", stderr="no such file")
         with patch("ha_integration_test_harness.docker_manager.subprocess.run", side_effect=failure), pytest.raises(DockerError, match="no such file"):
-            _make_manager().read_container_file("homeassistant", "/config/x")
+            manager.read_container_file("homeassistant", "/config/x")
 
     def test_read_without_docker_raises_docker_error(self) -> None:
+        manager = _make_manager()
         with patch("ha_integration_test_harness.docker_manager.subprocess.run", side_effect=FileNotFoundError), pytest.raises(DockerError, match="'docker' command not found"):
-            _make_manager().read_container_file("homeassistant", "/config/x")
+            manager.read_container_file("homeassistant", "/config/x")
 
     def test_write_failure_raises_docker_error_with_stderr(self) -> None:
+        manager = _make_manager()
         failure = subprocess.CalledProcessError(1, "docker", stderr="read-only")
         with patch("ha_integration_test_harness.docker_manager.subprocess.run", side_effect=failure), pytest.raises(DockerError, match="read-only"):
-            _make_manager().write_container_file("homeassistant", "/config/x", "content")
+            manager.write_container_file("homeassistant", "/config/x", "content")
 
     def test_write_without_docker_raises_docker_error(self) -> None:
+        manager = _make_manager()
         with patch("ha_integration_test_harness.docker_manager.subprocess.run", side_effect=FileNotFoundError), pytest.raises(DockerError, match="'docker' command not found"):
-            _make_manager().write_container_file("homeassistant", "/config/x", "content")
+            manager.write_container_file("homeassistant", "/config/x", "content")
 
 
 class TestTimeMachineErrors:
     def test_invalid_timezone_raises_value_error(self) -> None:
+        apply_time_change, advance_time, get_current_time_ws = MagicMock(), MagicMock(), MagicMock()
         with pytest.raises(ValueError, match="Invalid timezone"):
-            TimeMachine(apply_time_change=MagicMock(), advance_time=MagicMock(), get_current_time_ws=MagicMock(), timezone="Not/AZone")
+            TimeMachine(apply_time_change=apply_time_change, advance_time=advance_time, get_current_time_ws=get_current_time_ws, timezone="Not/AZone")
 
     def test_fast_forward_failure_raises_time_machine_error(self) -> None:
         advance = MagicMock(side_effect=RuntimeError("websocket closed"))
@@ -176,12 +190,14 @@ class TestStartAndStagingErrors:
 
 class TestIncludeFilePatching:
     def test_packages_mapping_gains_the_test_harness_entry(self, tmp_path: Path) -> None:
+        manager = _make_manager()
         include = tmp_path / "homeassistant.yaml"
         include.write_text("packages:\n  other: !include other.yaml\n")
-        _make_manager()._patch_homeassistant_include_file(include, "entities.yaml")
+        manager._patch_homeassistant_include_file(include, "entities.yaml")
         assert "test_harness: !include entities.yaml" in include.read_text()
 
-    def test_write_failure_raises_persistent_entity_error(self, tmp_path: Path) -> None:
+    def test_write_failure_raises_persistent_entity_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        manager = _make_manager()
         include = tmp_path / "homeassistant.yaml"
         include.write_text("packages:\n  other: !include other.yaml\n")
         real_open = Path.open
@@ -191,5 +207,6 @@ class TestIncludeFilePatching:
                 raise OSError("read-only file system")
             return real_open(self, mode, *args, **kwargs)
 
-        with patch.object(Path, "open", open_read_only), pytest.raises(PersistentEntityError, match="Failed to patch homeassistant include file"):
-            _make_manager()._patch_homeassistant_include_file(include, "entities.yaml")
+        monkeypatch.setattr(Path, "open", open_read_only)
+        with pytest.raises(PersistentEntityError, match="Failed to patch homeassistant include file"):
+            manager._patch_homeassistant_include_file(include, "entities.yaml")

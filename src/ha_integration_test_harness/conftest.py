@@ -24,6 +24,23 @@ _home_assistant_key: pytest.StashKey[HomeAssistant | None] = pytest.StashKey()
 _test_start_time_key: pytest.StashKey[datetime | None] = pytest.StashKey()
 
 
+def _capture_timeout_diagnostics(item: pytest.Item, call: pytest.CallInfo[Any]) -> None:
+    """Confirm Home Assistant is unreachable after a timeout and log container diagnostics once per run."""
+    global _diagnostics_captured  # noqa: PLW0603 - session-wide flag so diagnostics are captured once per run
+
+    home_assistant = item.session.stash.get(_home_assistant_key, None)
+    docker_manager = item.session.stash.get(_docker_manager_key, None)
+    if home_assistant is None or home_assistant.check_health():
+        return
+
+    logger.warning("Home Assistant confirmed UNREACHABLE after timeout — remaining tests will be skipped")
+    if docker_manager is not None and not _diagnostics_captured:
+        test_name = item.nodeid
+        test_duration = call.duration if hasattr(call, "duration") else None
+        logger.warning(f"Home Assistant request timed out\n{docker_manager.get_container_diagnostics(test_name=test_name, test_duration=test_duration)}")
+        _diagnostics_captured = True
+
+
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]) -> None:
     """Pytest hook to detect test failures and mark for diagnostics capture.
 
@@ -31,25 +48,14 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]) -> 
     ``check_health()``, captures container diagnostics, and sets the ``is_unresponsive``
     flag so remaining tests are skipped and cleanup is suppressed.
     """
-    global _diagnostics_captured  # noqa: PLW0603 - session-wide flag so diagnostics are captured once per run
+    if call.when != "call" or call.excinfo is None:
+        return
 
-    if call.when == "call" and call.excinfo is not None:
-        if isinstance(call.excinfo.value, HomeAssistantTimeoutError):
-            home_assistant = item.session.stash.get(_home_assistant_key, None)
-            docker_manager = item.session.stash.get(_docker_manager_key, None)
+    if isinstance(call.excinfo.value, HomeAssistantTimeoutError):
+        _capture_timeout_diagnostics(item, call)
 
-            if home_assistant is not None:
-                healthy = home_assistant.check_health()
-                if not healthy:
-                    logger.warning("Home Assistant confirmed UNREACHABLE after timeout — remaining tests will be skipped")
-                    if docker_manager is not None and not _diagnostics_captured:
-                        test_name = item.nodeid
-                        test_duration = call.duration if hasattr(call, "duration") else None
-                        logger.warning(f"Home Assistant request timed out\n{docker_manager.get_container_diagnostics(test_name=test_name, test_duration=test_duration)}")
-                        _diagnostics_captured = True
-
-        if not item.session.stash.get(_failure_key, False):
-            item.session.stash[_failure_key] = True
+    if not item.session.stash.get(_failure_key, False):
+        item.session.stash[_failure_key] = True
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
