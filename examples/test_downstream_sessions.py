@@ -18,10 +18,10 @@ TEMP_ENV_VARS = ("TMPDIR", "TEMP", "TMP")
 
 def _containers_mounting(temp_dir: Path) -> set[str]:
     """Names of harness Home Assistant containers whose staged /config mount lives under ``temp_dir``."""
-    ids = subprocess.run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=homeassistant"], capture_output=True, text=True).stdout.split()
+    ids = subprocess.run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.service=homeassistant"], check=False, capture_output=True, text=True).stdout.split()
     if not ids:
         return set()
-    inspected = json.loads(subprocess.run(["docker", "inspect", *ids], capture_output=True, text=True).stdout or "[]")
+    inspected = json.loads(subprocess.run(["docker", "inspect", *ids], check=False, capture_output=True, text=True).stdout or "[]")
     target = str(temp_dir).replace("\\", "/").lower() + "/"
     return {c["Name"] for c in inspected for m in c["Mounts"] if m["Destination"] == "/config" and m["Source"].replace("\\", "/").lower().startswith(target)}
 

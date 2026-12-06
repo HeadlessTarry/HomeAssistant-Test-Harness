@@ -1,4 +1,4 @@
-# 2026-07-virtual-light-entity-full-contract
+# 0006-virtual-light-entity-full-contract
 
 > **Status:** Active
 > **Issue:** [#132 — light.turn_on with brightness_pct does not store brightness attribute](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues/132)

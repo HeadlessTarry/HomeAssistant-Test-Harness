@@ -159,11 +159,8 @@ class TestTimeMachine:
         before_dt = self.parse_datetime(before_state["state"])
 
         # Jump to next hour that is guaranteed to be in the past relative to current time
-        if before_dt.hour > 0:
-            earlier_hour = before_dt.hour - 1
-        else:
-            # At or near midnight: use 00:00, which is earlier in the same day than almost any realistic test time
-            earlier_hour = 0
+        # At or near midnight, use 00:00, which is earlier in the same day than almost any realistic test time.
+        earlier_hour = before_dt.hour - 1 if before_dt.hour > 0 else 0
         time_machine.jump_to_next(hour=earlier_hour)
 
         # Verify we rollover to the next day at the specified hour

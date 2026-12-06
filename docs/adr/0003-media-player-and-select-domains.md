@@ -1,4 +1,4 @@
-# 2026-06-media-player-and-select-domains
+# 0003-media-player-and-select-domains
 
 > **Status:** Active
 > **Issue:** [#109 — Support media_player and select domains in given_an_entity()](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues/109)

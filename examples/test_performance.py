@@ -27,8 +27,8 @@ How the test reproduces the issue in a minimal config:
   continues in the background without blocking the response.
 
   Creating 5 entities back-to-back therefore takes:
-    Bug  (async_block_till_done):  5 × ~1 s  = ~5 s  — exceeds the 2.5 s limit
-    Fix  (asyncio.sleep(0)):       5 × ~0.1 s = ~0.5 s — well within the limit
+    Bug  (async_block_till_done):  5 x ~1 s  = ~5 s  — exceeds the 2.5 s limit
+    Fix  (asyncio.sleep(0)):       5 x ~0.1 s = ~0.5 s — well within the limit
 """
 
 import time

@@ -1,13 +1,11 @@
 ---
-# See https://yamllint.readthedocs.io/en/stable/configuration.html
-
 extends: default
 
+ignore: |
+  .worktrees/
+
 rules:
-  comments:
-    min-spaces-from-content: 1
   line-length:
     max: 200
-    level: warning
   new-lines:
     type: unix

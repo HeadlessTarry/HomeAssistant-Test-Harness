@@ -23,7 +23,7 @@ class EntityBuilder:
     will not see attributes applied through another.
     """
 
-    def __init__(self, client: "HomeAssistant", entity_id: str) -> None:
+    def __init__(self, client: HomeAssistant, entity_id: str) -> None:
         """Initialize the EntityBuilder.
 
         Fetches the current remote state to initialize the local attributes dict.

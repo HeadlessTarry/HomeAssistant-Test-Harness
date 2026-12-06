@@ -145,9 +145,11 @@ class TestCollectHealthCheckCorrelation:
         mock_inspect.stdout = "healthy\n"
         mock_response = MagicMock()
         mock_response.status_code = 200
-        with patch("ha_integration_test_harness.docker_manager.subprocess.run", return_value=mock_inspect):
-            with patch("ha_integration_test_harness.docker_manager.requests.get", return_value=mock_response):
-                manager._collect_health_check_correlation(logs)
+        with (
+            patch("ha_integration_test_harness.docker_manager.subprocess.run", return_value=mock_inspect),
+            patch("ha_integration_test_harness.docker_manager.requests.get", return_value=mock_response),
+        ):
+            manager._collect_health_check_correlation(logs)
         assert any("HEALTH CHECK VS API" in line for line in logs)
         assert any("Docker Health: healthy" in line for line in logs)
         assert any("API Reachable: yes" in line for line in logs)
@@ -158,9 +160,11 @@ class TestCollectHealthCheckCorrelation:
         logs: list[str] = []
         mock_inspect = MagicMock()
         mock_inspect.stdout = "healthy\n"
-        with patch("ha_integration_test_harness.docker_manager.subprocess.run", return_value=mock_inspect):
-            with patch("ha_integration_test_harness.docker_manager.requests.get", side_effect=requests.Timeout()):
-                manager._collect_health_check_correlation(logs)
+        with (
+            patch("ha_integration_test_harness.docker_manager.subprocess.run", return_value=mock_inspect),
+            patch("ha_integration_test_harness.docker_manager.requests.get", side_effect=requests.Timeout()),
+        ):
+            manager._collect_health_check_correlation(logs)
         assert any("Docker Health: healthy" in line for line in logs)
         assert any("API Reachable: no" in line for line in logs)
         assert any("WARNING" in line and "healthy but API is unreachable" in line for line in logs)
@@ -257,10 +261,12 @@ class TestGetContainerDiagnosticsIntegration:
         mock_subprocess_result.stdout = "mock output"
         mock_subprocess_result.stderr = ""
 
-        with patch.object(manager, "_refresh_container_details", return_value=manager._containers):
-            with patch("ha_integration_test_harness.docker_manager.subprocess.run", return_value=mock_subprocess_result):
-                with patch("ha_integration_test_harness.docker_manager.requests.get", return_value=mock_response):
-                    result = manager.get_container_diagnostics(test_name="test_foo", test_duration=10.5)
+        with (
+            patch.object(manager, "_refresh_container_details", return_value=manager._containers),
+            patch("ha_integration_test_harness.docker_manager.subprocess.run", return_value=mock_subprocess_result),
+            patch("ha_integration_test_harness.docker_manager.requests.get", return_value=mock_response),
+        ):
+            result = manager.get_container_diagnostics(test_name="test_foo", test_duration=10.5)
         assert "CONTAINER DIAGNOSTICS" in result
         assert "DOCKER NETWORK STATE" in result
         assert "TCP CONNECTION STATE" in result

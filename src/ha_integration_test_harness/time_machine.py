@@ -1,9 +1,9 @@
 """Time manipulation utilities for integration tests."""
 
 import logging
-from datetime import datetime, timedelta
-from datetime import timezone as _stdlib_timezone
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil.relativedelta import relativedelta
@@ -78,10 +78,10 @@ class TimeMachine:
         apply_time_change: Callable[[datetime], None],
         advance_time: Callable[[timedelta], None],
         get_current_time_ws: Callable[[], datetime],
-        on_time_set: Optional[Callable[[], None]] = None,
-        get_entity_state: Optional[Callable[[str], Optional[dict[str, Any]]]] = None,
-        timezone: Optional[str] = None,
-        override_sun_callback: Optional[Callable[..., dict[str, Any]]] = None,
+        on_time_set: Callable[[], None] | None = None,
+        get_entity_state: Callable[[str], dict[str, Any] | None] | None = None,
+        timezone: str | None = None,
+        override_sun_callback: Callable[..., dict[str, Any]] | None = None,
     ) -> None:
         """Initialize the time machine.
 
@@ -106,14 +106,14 @@ class TimeMachine:
         self._get_current_time_ws = get_current_time_ws
         self._on_time_set = on_time_set
         self._get_entity_state = get_entity_state
-        self._fake_time: Optional[datetime] = None
+        self._fake_time: datetime | None = None
         self._override_sun_callback = override_sun_callback
 
         if timezone is not None:
             try:
-                self._tz: Optional[ZoneInfo] = ZoneInfo(timezone)
+                self._tz: ZoneInfo | None = ZoneInfo(timezone)
             except (ZoneInfoNotFoundError, KeyError) as e:
-                raise ValueError(f"Invalid timezone '{timezone}': {e}. Use a valid IANA timezone name such as 'Europe/London' or 'America/New_York'.")
+                raise ValueError(f"Invalid timezone '{timezone}': {e}. Use a valid IANA timezone name such as 'Europe/London' or 'America/New_York'.") from e
         else:
             self._tz = None
 
@@ -133,7 +133,7 @@ class TimeMachine:
             logger.debug(f"Fetched fake time from WebSocket: {self._fake_time}")
         except Exception as e:
             if self._fake_time is None:
-                self._fake_time = datetime.now(_stdlib_timezone.utc).replace(tzinfo=None, microsecond=0)
+                self._fake_time = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
             logger.debug(f"Using cached/fallback fake time: {self._fake_time} (WebSocket error: {e})")
         return self._fake_time
 
@@ -151,10 +151,10 @@ class TimeMachine:
         """
         if self._tz is None:
             raise ValueError("Cannot get local time: no timezone configured. Pass timezone= (e.g. 'Europe/London') when constructing the TimeMachine.")
-        current_utc = self._get_current_time().replace(tzinfo=_stdlib_timezone.utc)
+        current_utc = self._get_current_time().replace(tzinfo=UTC)
         return current_utc.astimezone(self._tz)
 
-    def _local_time_to_utc(self, reference_utc: datetime, hour: Optional[int], minute: Optional[int], second: Optional[int], current_time: datetime) -> datetime:
+    def _local_time_to_utc(self, reference_utc: datetime, hour: int | None, minute: int | None, second: int | None, current_time: datetime) -> datetime:
         """Apply hour/minute/second constraints in the configured local timezone, returning naive UTC.
 
         Converts ``reference_utc`` to local time, applies the supplied h/m/s constraints, then
@@ -177,11 +177,11 @@ class TimeMachine:
         Raises:
             ValueError: If the resulting local time does not exist on the target date (spring-forward gap).
         """
-        assert self._tz is not None  # Caller must check self._tz is set before calling this method
+        assert self._tz is not None  # noqa: S101 - narrows the type for mypy; caller must check self._tz is set before calling this method
 
         # Convert the reference UTC datetime to local time to determine the target local date.
         # The time components of local_naive are overwritten below; only the date is meaningful here.
-        local_naive = reference_utc.replace(tzinfo=_stdlib_timezone.utc).astimezone(self._tz).replace(tzinfo=None)
+        local_naive = reference_utc.replace(tzinfo=UTC).astimezone(self._tz).replace(tzinfo=None)
 
         if hour is not None:
             local_naive = local_naive.replace(hour=hour)
@@ -206,8 +206,8 @@ class TimeMachine:
             )
 
         # Compute the UTC equivalent for both fold=0 and fold=1.
-        utc0 = dt_aware_f0.astimezone(_stdlib_timezone.utc).replace(tzinfo=None)
-        utc1 = local_naive.replace(tzinfo=self._tz, fold=1).astimezone(_stdlib_timezone.utc).replace(tzinfo=None)
+        utc0 = dt_aware_f0.astimezone(UTC).replace(tzinfo=None)
+        utc1 = local_naive.replace(tzinfo=self._tz, fold=1).astimezone(UTC).replace(tzinfo=None)
 
         if utc0 == utc1:
             # Unambiguous: one unique UTC instant.
@@ -241,7 +241,7 @@ class TimeMachine:
             if self._on_time_set is not None:
                 self._on_time_set()
         except Exception as e:
-            raise TimeMachineError(f"{error_message_prefix}: {e}")
+            raise TimeMachineError(f"{error_message_prefix}: {e}") from e
 
     def fast_forward(self, delta: timedelta) -> None:
         """Advance time forward by the specified timedelta.
@@ -281,16 +281,16 @@ class TimeMachine:
             if self._on_time_set is not None:
                 self._on_time_set()
         except Exception as e:
-            raise TimeMachineError(f"Failed to advance time by {delta}: {e}")
+            raise TimeMachineError(f"Failed to advance time by {delta}: {e}") from e
 
     def jump_to_next(
         self,
-        month: Optional[str] = None,
-        day: Optional[str] = None,
-        day_of_month: Optional[int] = None,
-        hour: Optional[int] = None,
-        minute: Optional[int] = None,
-        second: Optional[int] = None,
+        month: str | None = None,
+        day: str | None = None,
+        day_of_month: int | None = None,
+        hour: int | None = None,
+        minute: int | None = None,
+        second: int | None = None,
     ) -> None:
         """Jump to the next occurrence of specified calendar constraints.
 
@@ -431,10 +431,9 @@ class TimeMachine:
 
             # If days_ahead is 0 and we're on the target weekday already,
             # check if this would still be in the future
-            if days_ahead == 0:
-                if target_dt <= current_time:
-                    # Need to advance a full week
-                    days_ahead = 7
+            if days_ahead == 0 and target_dt <= current_time:
+                # Need to advance a full week
+                days_ahead = 7
 
             if days_ahead > 0:
                 target_dt = target_dt + timedelta(days=days_ahead)
@@ -483,12 +482,8 @@ class TimeMachine:
             # Check if time constraints resulted in a time that's not in the future.
             # If so, advance to the next valid occurrence at the specified time.
             if target_dt <= current_time:
-                if day is not None:
-                    # Preserve the requested weekday by advancing a full week
-                    target_dt = target_dt + timedelta(days=7)
-                else:
-                    # No weekday constraint: just move to the next day
-                    target_dt = target_dt + timedelta(days=1)
+                # Preserve the requested weekday by advancing a full week; with no weekday constraint, just move to the next day.
+                target_dt = target_dt + timedelta(days=7) if day is not None else target_dt + timedelta(days=1)
 
         # Apply time change
         time_str = target_dt.strftime("%Y-%m-%d %H:%M:%S")
@@ -498,7 +493,7 @@ class TimeMachine:
             error_message_prefix=f"Failed to jump to {time_str}",
         )
 
-    def advance_to_preset(self, preset: str, offset: Optional[timedelta] = None) -> None:
+    def advance_to_preset(self, preset: str, offset: timedelta | None = None) -> None:
         """Advance time to the next sunrise or sunset, with optional offset.
 
         This method queries the Home Assistant sun.sun entity to get the next occurrence
@@ -538,10 +533,7 @@ class TimeMachine:
 
         # Extract the appropriate attribute
         attributes = sun_state.get("attributes", {})
-        if preset_lower == "sunrise":
-            time_str_from_entity = attributes.get("next_rising")
-        else:  # sunset
-            time_str_from_entity = attributes.get("next_setting")
+        time_str_from_entity = attributes.get("next_rising") if preset_lower == "sunrise" else attributes.get("next_setting")  # otherwise sunset
 
         if not time_str_from_entity:
             raise TimeMachineError(f"Could not find {preset_lower} time in sun.sun entity attributes. Available attributes: {list(attributes.keys())}")
@@ -554,7 +546,7 @@ class TimeMachine:
             # Containers run in UTC, so strip timezone info to get naive UTC datetime
             preset_dt = preset_dt.replace(tzinfo=None)
         except (ValueError, AttributeError) as e:
-            raise TimeMachineError(f"Failed to parse {preset_lower} time '{time_str_from_entity}': {e}")
+            raise TimeMachineError(f"Failed to parse {preset_lower} time '{time_str_from_entity}': {e}") from e
 
         # Apply offset if provided
         offset_applied = offset if offset is not None else timedelta()
@@ -583,9 +575,9 @@ class TimeMachine:
 
     def override_sun(
         self,
-        state: Optional[str] = None,
-        elevation: Optional[float] = None,
-        azimuth: Optional[float] = None,
+        state: str | None = None,
+        elevation: float | None = None,
+        azimuth: float | None = None,
     ) -> None:
         """Override sun conditions for testing.
 

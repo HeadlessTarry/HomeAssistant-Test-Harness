@@ -93,11 +93,12 @@ class TestRetrospectiveAssertions:
 
         # Assert entity was "off" throughout the entire window
         # This should fail because the entity was created in "on" state
+        between = (start_of_window.time(), end_of_window.time())
         with pytest.raises(AssertionError, match="was not in state 'off' throughout the entire window"):
             home_assistant.assert_entity_was_in_state(
                 entity,
                 "off",
-                between=(start_of_window.time(), end_of_window.time()),
+                between=between,
                 require_full_duration=True,
             )
 
@@ -123,11 +124,12 @@ class TestRetrospectiveAssertions:
 
         # Assert entity was "off" throughout the entire window
         # This should fail because the entity changed to "on" mid-window
+        between = (start_of_window.time(), end_of_window.time())
         with pytest.raises(AssertionError, match="was not in state 'off' throughout the entire window"):
             home_assistant.assert_entity_was_in_state(
                 self.an_entity,
                 "off",
-                between=(start_of_window.time(), end_of_window.time()),
+                between=between,
                 require_full_duration=True,
             )
 
@@ -261,11 +263,12 @@ class TestRetrospectiveAssertions:
         end_of_window = time_machine.get_current_local_time()
 
         # This should fail because no state changes occurred in that window
-        with pytest.raises(AssertionError, match="No state changes recorded|was not in state"):
+        between = (start_of_window.time(), end_of_window.time())
+        with pytest.raises(AssertionError, match=r"No state changes recorded|was not in state"):
             home_assistant.assert_entity_was_in_state(
                 fresh_entity,
                 "on",
-                between=(start_of_window.time(), end_of_window.time()),
+                between=between,
             )
 
     def test_failure_state_not_matched(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
@@ -278,11 +281,12 @@ class TestRetrospectiveAssertions:
         time_machine.fast_forward(timedelta(minutes=5))
         end_of_window = time_machine.get_current_local_time()
 
+        between = (start_of_window.time(), end_of_window.time())
         with pytest.raises(AssertionError, match="was not in state"):
             home_assistant.assert_entity_was_in_state(
                 self.an_entity,
                 "never_this_state",
-                between=(start_of_window.time(), end_of_window.time()),
+                between=between,
             )
 
     def test_failure_full_duration_not_met(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
@@ -301,21 +305,23 @@ class TestRetrospectiveAssertions:
         time_machine.fast_forward(timedelta(minutes=5))
         end_of_window = time_machine.get_current_local_time()
 
+        between = (start_of_window.time(), end_of_window.time())
         with pytest.raises(AssertionError, match="was not in state"):
             home_assistant.assert_entity_was_in_state(
                 self.an_entity,
                 "on",
-                between=(start_of_window.time(), end_of_window.time()),
+                between=between,
                 require_full_duration=True,
             )
 
     def test_zero_width_window_raises(self, home_assistant: HomeAssistant) -> None:
         """Test that zero-width window raises ValueError."""
+        between = (time(12, 0), time(12, 0))
         with pytest.raises(ValueError, match="Zero-width time window"):
             home_assistant.assert_entity_was_in_state(
                 self.an_entity,
                 "on",
-                between=(time(12, 0), time(12, 0)),
+                between=between,
             )
 
     def test_missing_between_raises(self, home_assistant: HomeAssistant) -> None:
@@ -334,11 +340,12 @@ class TestRetrospectiveAssertions:
         time_machine.fast_forward(timedelta(minutes=5))
         end_of_window = time_machine.get_current_local_time()
 
+        between = (start_of_window.time(), end_of_window.time())
         with pytest.raises(ValueError, match="At least one of expected_state or expected_attributes"):
             home_assistant.assert_entity_was_in_state(
                 self.an_entity,
                 None,
-                between=(start_of_window.time(), end_of_window.time()),
+                between=between,
             )
 
     def test_future_window_fails(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
@@ -348,11 +355,12 @@ class TestRetrospectiveAssertions:
         in_the_future = (current_local_time + timedelta(minutes=30)).time()
         further_in_future = (current_local_time + timedelta(minutes=60)).time()
 
-        with pytest.raises(AssertionError, match="does not match expectations|No state changes recorded|not found in history"):
+        between = (in_the_future, further_in_future)
+        with pytest.raises(AssertionError, match=r"does not match expectations|No state changes recorded|not found in history"):
             home_assistant.assert_entity_was_in_state(
                 self.an_entity,
                 "on",
-                between=(in_the_future, further_in_future),
+                between=between,
             )
 
     def test_attribute_matching_full_duration(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:

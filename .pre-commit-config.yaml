@@ -1,5 +1,66 @@
 ---
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
 repos:
+  # Git and file hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: no-commit-to-branch
+        args: [--branch, main]
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-case-conflict
+      - id: check-json
+
+  # Shared HeadlessTarry hooks: commit message format and Markdown links
+  - repo: https://github.com/HeadlessTarry/.github
+    rev: 1fc19894616cddf9669fc38cc8fc40d20d93c0e4
+    hooks:
+      - id: commit-msg-format
+      - id: check-markdown-links
+      - id: check-markdown-links-online
+
+  # Shell
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: [--external-sources, --enable=require-double-brackets, --enable=add-default-case]
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.14.1-1
+    hooks:
+      - id: shfmt
+        args: [--write]
+
+  # GitHub workflows
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.32.0
+    hooks:
+      - id: zizmor
+        args: [--offline]
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: v1.7.12.25
+    hooks:
+      - id: actionlint
+
+  # Markdown and YAML
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.24.2
+    hooks:
+      - id: markdownlint-cli2
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: [--strict]
+
   # Python
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
@@ -7,26 +68,11 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+  - repo: local
     hooks:
       - id: mypy
-        name: mypy
-        entry: uv run mypy
+        name: Type-check Python (mypy)
+        entry: uv run --locked mypy
         language: system
         types: [python]
-
-  # General
-  - repo: https://github.com/markdownlint/markdownlint
-    rev: v0.18.1
-    hooks:
-      - id: markdownlint_docker
-        args: ['--style', '.markdownlint_style.rb']
-  - repo: https://github.com/adrienverge/yamllint
-    rev: v1.38.0
-    hooks:
-      - id: yamllint
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
-    hooks:
-      - id: shellcheck
+        require_serial: true

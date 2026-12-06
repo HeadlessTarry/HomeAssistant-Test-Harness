@@ -11,22 +11,28 @@
 
 Since this is a **pytest plugin** for testing Home Assistant configurations, it should be installed as a **development dependency** in your Home Assistant configuration repository.
 
-### Method 1: pyproject.toml (Recommended)
+### Method 1: uv (Recommended)
 
-Add to your `pyproject.toml`:
+Add the harness to your project's `dev` dependency group:
+
+```bash
+uv add --dev git+https://github.com/HeadlessTarry/HomeAssistant-Test-Harness.git
+```
+
+This writes the dependency to your `pyproject.toml`:
 
 ```toml
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "ha-integration-test-harness @ git+https://github.com/HeadlessTarry/HomeAssistant-Test-Harness.git",
-    # Add other dev dependencies here (e.g., pytest, ruff, mypy)
+    # Other dev dependencies (e.g., pytest, ruff, mypy)
 ]
 ```
 
-Then install with:
+Then install from the lockfile with:
 
 ```bash
-pip install -e ".[dev]"
+uv sync --locked
 ```
 
 ### Method 2: requirements-dev.txt
@@ -64,7 +70,7 @@ pip install git+https://github.com/HeadlessTarry/HomeAssistant-Test-Harness.git
 Verify the installation:
 
 ```bash
-python -c "import ha_integration_test_harness; print(ha_integration_test_harness.__version__)"
+uv run python -c "import ha_integration_test_harness; print(ha_integration_test_harness.__version__)"
 ```
 
 ## Configuration

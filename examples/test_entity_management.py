@@ -22,14 +22,16 @@ To use persistent entities:
    ha_persistent_entities_path = "path/to/entities.yaml"
 """
 
+from typing import ClassVar
+
 import pytest
 
 from ha_integration_test_harness import HomeAssistant
 
 
 class TestEntitiesManagedByTests:
-    supported_domains = ["sensor", "binary_sensor", "switch", "light", "media_player", "select"]
-    test_entities = [f"{domain}.per_test_entity" for domain in supported_domains]
+    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select"]
+    test_entities: ClassVar[list[str]] = [f"{domain}.per_test_entity" for domain in supported_domains]
 
     @pytest.fixture(autouse=True)
     def create_test_entities(self, home_assistant: HomeAssistant) -> None:
@@ -172,7 +174,7 @@ class TestPersistentEntities:
 
 class TestCallHomeAssitantActions:
     # Not all domains offer `turn_on`/`turn_off` action calls
-    supported_domains = ["switch", "light", "media_player"]
+    supported_domains: ClassVar[list[str]] = ["switch", "light", "media_player"]
 
     def test_call_domain_specific_turn_on_and_off_actions(self, home_assistant: HomeAssistant) -> None:
         """Test calling a 'turn_on' action for a supported entity domain."""

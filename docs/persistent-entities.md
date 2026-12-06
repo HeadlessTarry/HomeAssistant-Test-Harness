@@ -166,7 +166,7 @@ def test_sunset_automation(home_assistant, time_machine):
 ## Comparison: Per-Test Entity vs. Persistent Entity
 
 | Feature | Per-Test Entity (`given_an_entity`) | Persistent Entity (YAML file) |
-|---------|------------------------------|------------------------|
+| --- | --- | --- |
 | Creation | During test via Python | At container startup |
 | Scope | Single test function | Entire session |
 | Cleanup | Automatic after test | Never (session lifetime) |

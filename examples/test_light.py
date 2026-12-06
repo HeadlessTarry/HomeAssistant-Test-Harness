@@ -131,7 +131,9 @@ class TestLightColorModes:
         assert "rgb_color" in state["attributes"]
         assert "xy_color" in state["attributes"]
         rgb = state["attributes"]["rgb_color"]
-        assert rgb[0] > 250 and rgb[1] < 5 and rgb[2] < 5
+        assert rgb[0] > 250
+        assert rgb[1] < 5
+        assert rgb[2] < 5
 
 
 class TestLightFeatures:

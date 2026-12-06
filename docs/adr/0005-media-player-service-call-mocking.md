@@ -1,4 +1,4 @@
-# 2026-07-media-player-service-call-mocking
+# 0005-media-player-service-call-mocking
 
 > **Status:** Active
 > **Issue:** [#121 — Support mocking media_player service calls](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues/121)

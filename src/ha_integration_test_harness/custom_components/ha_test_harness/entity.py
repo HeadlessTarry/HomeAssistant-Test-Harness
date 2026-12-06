@@ -68,7 +68,7 @@ class VirtualSensorEntity(SensorEntity):
         self._virtual_attributes: dict[str, Any] = dict(attributes)
 
     @property
-    def native_value(self) -> str | int | float | None | date | datetime | Decimal:
+    def native_value(self) -> str | int | float | date | datetime | Decimal | None:
         """Return the sensor value."""
         return self._virtual_state
 
@@ -190,7 +190,7 @@ class VirtualLightEntity(LightEntity):
     """A virtual light entity with full HA light contract support."""
 
     _attr_should_poll = False
-    _attr_supported_color_modes = {ColorMode.COLOR_TEMP, ColorMode.HS, ColorMode.RGB, ColorMode.RGBW, ColorMode.RGBWW, ColorMode.XY}
+    _attr_supported_color_modes = {ColorMode.COLOR_TEMP, ColorMode.HS, ColorMode.RGB, ColorMode.RGBW, ColorMode.RGBWW, ColorMode.XY}  # noqa: RUF012 - HA entity class attribute convention; never mutated
     _attr_supported_features = LightEntityFeature.TRANSITION | LightEntityFeature.FLASH | LightEntityFeature.EFFECT
 
     def __init__(self, unique_id: str, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
