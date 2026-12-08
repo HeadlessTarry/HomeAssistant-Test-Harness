@@ -44,9 +44,12 @@ def test_turn_on_light_via_action(home_assistant):
 
 ### Actions vs. `set_state()`: Template Entities
 
-For entities whose state is **derived from another entity** (e.g., a template `light` backed by an `input_boolean`), you **must** call the appropriate
-action rather than setting the state directly. Calling `set_state()` on the derived entity has no effect because Home Assistant recomputes its state from
-the source entity.
+For entities whose state is **derived from another entity** (e.g., a template `light` backed by an `input_boolean`), call the appropriate action to
+exercise the real behaviour. Calling `set_state()` on the derived entity overrides its state and freezes it: the template stops re-evaluating, so the
+entity no longer follows its source until the harness unfreezes it after the test. The source entity keeps its old state, so anything that watches the
+source does not react.
+
+Use `set_state()` on a derived entity only to pin it to a fixed value for the test, for example to stub its state while testing something that reads it.
 
 For example, given this configuration:
 
@@ -70,10 +73,10 @@ light:
               entity_id: input_boolean.state_living_room_floor_lamp
 ```
 
-**Wrong** — this has no effect because `light.living_room_floor_lamp` is computed from the input_boolean:
+**Wrong** — this pins the light to `on` and freezes it, but `input_boolean.state_living_room_floor_lamp` stays `off`:
 
 ```python
-home_assistant.set_state("light.living_room_floor_lamp", "on")  # ❌ Does nothing
+home_assistant.set_state("light.living_room_floor_lamp", "on")  # ❌ Bypasses the turn_on action and freezes the light
 ```
 
 **Correct** — call the action on the light entity, which triggers the underlying `input_boolean` update:

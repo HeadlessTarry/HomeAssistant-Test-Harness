@@ -60,6 +60,9 @@ Sets the state of an entity.
   bundled `ha_test_harness` integration via WebSocket, which preserves its entity registry registration.
 - Otherwise, the state is injected directly via the REST API (`POST /api/states`). REST-injected entities
   are written only to the HA state machine — they are **not** registered in the entity registry.
+- A REST-injected state also freezes the entity, so a template entity keeps the injected state instead of
+  re-evaluating its template. The harness unfreezes the entity after the test. See
+  [Writing Tests](writing-tests.md#actions-vs-set_state-template-entities).
 
 - **entity_id**: Entity ID (e.g., `"switch.test"`)
 - **state**: State value (e.g., `"on"`, `"off"`, `"20.5"`)
@@ -195,9 +198,9 @@ and is preferred over `set_state()` for entities whose state is derived from oth
 - **action**: The action to call (e.g., `"turn_on"`, `"turn_off"`, `"toggle"`)
 - **data**: Optional dictionary of action data (e.g., `{"entity_id": "light.living_room"}`)
 
-> **Important:** For entities whose state is computed from another entity (e.g., a template `light` whose value is derived from an `input_boolean`), you must call
-> the appropriate action rather than using `set_state()`. Directly setting the state of the derived entity will have no effect because Home Assistant will
-> recompute it from the source entity. See [Writing Tests](writing-tests.md#calling-actions) for more detail.
+> **Important:** For entities whose state is computed from another entity (e.g., a template `light` whose value is derived from an `input_boolean`), call
+> the appropriate action to exercise the real behaviour. `set_state()` on the derived entity overrides and freezes it: the source entity keeps its old state,
+> and the derived entity stops following it until the test ends. See [Writing Tests](writing-tests.md#actions-vs-set_state-template-entities) for more detail.
 
 **Example:**
 
