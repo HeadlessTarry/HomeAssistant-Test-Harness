@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "✅ Running pre-commit checks..."
+echo "✅ Running hook checks..."
 # no-commit-to-branch guards commits, not code; skip it so checks also pass on main.
-SKIP=no-commit-to-branch uv run --locked pre-commit run --all-files
+SKIP=no-commit-to-branch uv run --locked prek run --all-files
 
 echo ""
 echo "🔗 Checking Markdown links, external URLs included..."
-uv run --locked pre-commit run check-markdown-links-online --all-files --hook-stage manual
+uv run --locked prek run check-markdown-links-online --all-files --hook-stage manual
 
 echo ""
 echo "🧪 Running unit tests with coverage..."
