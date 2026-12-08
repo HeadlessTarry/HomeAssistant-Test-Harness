@@ -31,3 +31,9 @@ updates:
       semver-patch-days: 10
       semver-minor-days: 20
       semver-major-days: 30
+    ignore:
+      # botocore (via the homeassistant dev dependency) requires python-dateutil<3.0.0,
+      # so a major bump can never resolve and fails the whole update job.
+      # Remove this once botocore allows python-dateutil 3 or later.
+      - dependency-name: python-dateutil
+        update-types: ["version-update:semver-major"]
