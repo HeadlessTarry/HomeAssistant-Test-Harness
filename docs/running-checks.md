@@ -66,7 +66,7 @@ uv run --locked prek run <hook-id> --all-files
 
 A `git commit` of 1–3 files of one type, with a warm cache, takes about 3 seconds or less. This is a guideline for maintainers, not an enforced limit. Scope each hook's file filter to the files it reads; most hooks here inherit that filter from their upstream manifest.
 
-To measure, time a real `git commit` of one changed file, discard the first run, and take the median of the next five. To time one hook, run the installed `prek` binary from `.venv` as `prek run <hook-id> --files <path>`.
+To measure, time a real `git commit` of one changed file, discard the first run, and take the median of the next five. To time one hook, run the installed `prek` binary from `.venv` as `prek run <hook-id> --files <path>`, sampled the same way.
 
 Measured on 2026-12-08 on the maintainer's Windows machine with `prek` 0.6.1:
 
