@@ -221,9 +221,10 @@ class TestGetCurrentLocalTime:
 
     def test_needs_a_configured_timezone(self, fake_http: FakeHttp, ha_client: HomeAssistant, clock: FakeHaClock) -> None:
         fake_http.on("GET", "/api/config", {})
+        time_machine = create_time_machine(ha_client)
 
         with pytest.raises(ValueError, match="no timezone configured"):
-            create_time_machine(ha_client).get_current_local_time()
+            time_machine.get_current_local_time()
 
 
 SUN = {"entity_id": "sun.sun", "state": "above_horizon", "attributes": {"next_rising": "2027-01-14T08:05:00+00:00", "next_setting": "2027-01-13T16:10:00+00:00"}}
