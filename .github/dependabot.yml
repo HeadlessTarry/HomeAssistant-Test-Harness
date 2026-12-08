@@ -37,3 +37,13 @@ updates:
       # Remove this once botocore allows python-dateutil 3 or later.
       - dependency-name: python-dateutil
         update-types: ["version-update:semver-major"]
+      # The homeassistant dev dependency pins PyYAML and requests to exact versions,
+      # so a version bump of them alone can never resolve and fails the whole update job.
+      # Their locked versions move with each homeassistant bump instead.
+      # update-types leaves security updates on, so a fix that homeassistant has not
+      # yet adopted still shows up as a failed security update.
+      # Revisit if homeassistant stops pinning either package to an exact version.
+      - dependency-name: pyyaml
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: requests
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
