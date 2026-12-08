@@ -4,9 +4,7 @@ The maintained source for verifying what a downstream user of the harness sees. 
 
 ## 🧰 Baseline preconditions
 
-- `.agents/skills/verify/scripts/doctor.sh` passes.
-- The project was scaffolded with `new.sh <name>` and keeps its `pytest.ini` and `test_smoke`.
-- Each run drives only the containers its own `run.sh` started.
+- `doctor.sh` passes and the project was scaffolded with `new.sh`, as in [SKILL.md](../SKILL.md).
 
 ## 🕹️ Driving conventions
 
@@ -17,9 +15,7 @@ The maintained source for verifying what a downstream user of the harness sees. 
 
 ## 🧾 Proof and skip reporting
 
-- Proof is the `run.sh` evidence: the log showing the action and the read-back state, and the exit code.
-- Pair every passing proof with one deliberately broken run that exits `1`.
-- Record the feature ID and entry point with each evidence path.
+- Proof meets the standards in the Evidence section of [SKILL.md](../SKILL.md).
 - Report an unreachable path with the attempted call and the unmet precondition. A path verified through a different entry point stays unverified.
 
 ## 📐 Feature entry contract
