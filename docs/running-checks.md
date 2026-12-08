@@ -12,11 +12,30 @@ The script runs these steps in order:
 
 1. **Pre-commit hooks**, on every file, with `no-commit-to-branch` skipped so the checks also pass on `main`
 2. **Online link check**, which also fetches external Markdown URLs
-3. **Example tests under coverage**, gated at the coverage floor set in `run_checks.sh`
-4. **Package build** with `python -m build`
-5. **Wheel check**, which installs the built wheel and imports it
+3. **Unit tests under coverage**, printing their coverage without a gate
+4. **Example tests under coverage**, gated at the coverage floor set in `run_checks.sh`
+5. **Package build** with `python -m build`
+6. **Wheel check**, which installs the built wheel and imports it
 
 Docker must be running, because the example tests start real Home Assistant containers.
+
+## 🧪 Run the tests
+
+The harness has two test suites ([ADR 0013](adr/0013-unit-test-pyramid.md)):
+
+- **Unit tests** in `tests/` need no Docker and finish in seconds. A bare `pytest` runs them:
+
+  ```bash
+  uv run pytest
+  ```
+
+- **Examples** in `examples/` start real Home Assistant containers, so Docker must be running. They run only when named:
+
+  ```bash
+  uv run --env-file .env pytest examples/
+  ```
+
+The shared fakes for the I/O boundaries live in `tests/fakes/`, and `tests/conftest.py` installs them as the `fake_docker_cli`, `fake_http` and `fake_websocket` fixtures. `tests/test_time_machine.py` shows the pattern.
 
 ## 🎯 Run a single hook
 
@@ -38,7 +57,8 @@ uv run --locked pre-commit run <hook-id> --all-files
 | `markdownlint-cli2` | Markdown style, configured in `.markdownlint-cli2.yaml` |
 | `yamllint` | YAML style, configured in `.yamllint` and run with `--strict` |
 | `ruff-check`, `ruff-format` | Python lint and format, configured under `[tool.ruff]` in `pyproject.toml` |
-| `mypy` | Strict type-checking of `src/` and `examples/` |
+| `mypy` | Strict type-checking of `src/`, `tests/` and `examples/` |
+| Unit tests with coverage | The harness's logic works against the I/O fakes. Coverage of `src/` is printed, not gated |
 | Example tests with coverage | The harness works against real Home Assistant containers, and coverage of `src/` stays at or above the floor |
 | Package build and wheel check | The package builds and its wheel imports |
 

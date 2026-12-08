@@ -3,7 +3,7 @@
 import logging
 import os
 from collections.abc import Generator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,7 @@ import pytest
 from .docker_manager import DockerComposeManager
 from .exceptions import HomeAssistantTimeoutError
 from .homeassistant_client import HomeAssistant
-from .time_machine import TimeMachine
+from .time_machine import TimeMachine, create_time_machine
 
 logger = logging.getLogger(__name__)
 
@@ -255,63 +255,8 @@ def time_machine(docker: DockerComposeManager, home_assistant: HomeAssistant) ->
     Returns:
         TimeMachine: Manager for time manipulation operations.
     """
-    try:
-        ha_config = home_assistant.get_config()
-        timezone_str = ha_config.get("time_zone")
-    except Exception as e:
-        raise RuntimeError(f"time_machine fixture: failed to fetch Home Assistant config at session startup — is Home Assistant healthy? Underlying error: {e}") from e
-
-    def _apply_time_change(target_dt: datetime) -> None:
-        if target_dt.tzinfo is None:
-            target_dt = target_dt.replace(tzinfo=UTC)
-        timestamp_str = target_dt.isoformat()
-        home_assistant.ws_time_set(timestamp_str)
-
-    def _advance_time(delta: timedelta) -> None:
-        # Break large advances into chunks to handle cascading timers
-        # Each chunk is a separate WebSocket call to avoid cumulative timeouts
-        # Use adaptive chunk size based on total duration to avoid too many iterations
-        total_seconds = delta.total_seconds()
-        if total_seconds <= 300:  # 5 minutes or less
-            chunk_size = 60.0  # Max 5 iterations
-        elif total_seconds <= 3600:  # 1 hour or less
-            chunk_size = 300.0  # 5 minutes, max 12 iterations
-        elif total_seconds <= 86400:  # 1 day or less
-            chunk_size = 3600.0  # 1 hour, max 24 iterations
-        else:  # More than 1 day
-            chunk_size = 86400.0  # 1 day, max 365 iterations for 1 year
-
-        remaining = total_seconds
-        while remaining > 0:
-            chunk = min(chunk_size, remaining)
-            home_assistant.ws_time_advance(chunk)
-            remaining -= chunk
-
-    def _get_current_time_ws() -> datetime:
-        result = home_assistant.ws_time_get()
-        return datetime.fromisoformat(result["timestamp"])
-
-    def _override_sun_callback(state: str | None = None, elevation: float | None = None, azimuth: float | None = None) -> dict[str, Any]:
-        return home_assistant.ws_sun_override(state=state, elevation=elevation, azimuth=azimuth)
-
-    try:
-        return TimeMachine(
-            apply_time_change=_apply_time_change,
-            advance_time=_advance_time,
-            get_current_time_ws=_get_current_time_ws,
-            get_entity_state=home_assistant.get_state,
-            timezone=timezone_str,
-            override_sun_callback=_override_sun_callback,
-        )
-    except ValueError as e:
-        raise RuntimeError(
-            f"time_machine fixture: Home Assistant returned an unrecognised timezone '{timezone_str}'. "
-            f"Check the 'time_zone' field in your HA configuration.yaml. "
-            f"See: https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/blob/main/docs/usage.md "
-            f"Underlying error: {e}"
-        ) from e
-
     # No teardown: time cannot be reset and persists across tests in the session
+    return create_time_machine(home_assistant)
 
 
 @pytest.fixture(autouse=True)

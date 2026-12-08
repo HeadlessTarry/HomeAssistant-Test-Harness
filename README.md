@@ -30,7 +30,8 @@ your configuration works correctly in an environment that mirrors production.
 | Path | Holds |
 | --- | --- |
 | `src/ha_integration_test_harness/` | The pytest plugin: fixtures, Docker orchestration, the Home Assistant client and the time machine |
-| `examples/` | Example tests that exercise the plugin against real Home Assistant containers, and the harness's own tests |
+| `tests/` | Unit tests for the harness, with shared fakes for its I/O boundaries in `tests/fakes/`. A bare `pytest` runs them |
+| `examples/` | Example tests that exercise the plugin against real Home Assistant containers. They run only when named: `pytest examples/` |
 | `docs/` | User and developer documentation, and the architecture decision records in `docs/adr/` |
 | `.agents/skills/` | Repo-local agent skills, with `.claude/skills` a symlink to them |
 | `.github/workflows/` | CI, release and dependency workflows |

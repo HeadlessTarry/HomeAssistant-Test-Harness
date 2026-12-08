@@ -9,7 +9,7 @@ configurations using real Docker containers — no mocks.
 
 Cross-repo conventions (issues, labels, worktrees, commit messages, pull requests) live in the Home repo's [AGENTS.md](https://github.com/HeadlessTarry/Token-Effort/blob/main/AGENTS.md); this file does not restate them.
 
-Tests live in `examples/` rather than `tests/`: the examples are the harness's own integration tests and also show downstream users how to write theirs.
+The harness's own tests are two suites: unit tests in `tests/`, which run in-process against the shared I/O fakes in `tests/fakes/`, and examples in `examples/`, which run against real Home Assistant containers. `tests/test_time_machine.py` is the reference pattern for unit tests. See [docs/running-checks.md](docs/running-checks.md#-run-the-tests) for how to run each.
 
 ## 🚪 Gate
 
