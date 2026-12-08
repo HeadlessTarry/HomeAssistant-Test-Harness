@@ -12,6 +12,9 @@ The harness is a pytest plugin. Its user runs `pytest` in a project that has `ho
 project like that under `.verify/projects/<name>/`, write a test against the public fixtures, and run it. `.verify/` is gitignored. Lasting
 checks belong in `examples/`.
 
+This is the top of the test pyramid: a happy-path check, against real HA, that a feature works as its docs describe. Edge cases and error paths
+belong to the unit tests and examples ([ADR 0013](../../../docs/adr/0013-unit-test-pyramid.md)).
+
 Pick the recipe from the feature map: [features/README.md](features/README.md).
 
 ## 🩺 Doctor
@@ -19,13 +22,13 @@ Pick the recipe from the feature map: [features/README.md](features/README.md).
 Run this first, and again whenever anything looks off:
 
 ```bash
-.agents/skills/verify/scripts/doctor.sh
+.agents/skills/verify/scripts/doctor.sh <name>
 ```
 
 It is read-only and checks three things: the plugin imports from this checkout's `src/`, the Docker daemon answers, and no containers from an
-interrupted run of this checkout are still up. A failed import means `./setup_dev_env.sh --skip-checks` has not run in this checkout; it
-installs `src/` in editable mode, so later edits take effect on the next run. Run the doctor between runs: while a run is live, its own
-containers count as stranded.
+interrupted run of project `<name>` are still up. A failed import means `./setup_dev_env.sh --skip-checks` has not run in this checkout; it
+installs `src/` in editable mode, so later edits take effect on the next run. Run the doctor between your runs: a live run's containers count
+as stranded. Without `<name>` it checks every project under `.verify/`, which includes other agents' live runs in this checkout.
 
 ## 🚀 Launch
 
@@ -36,7 +39,7 @@ The plugin starts HA itself; launching means scaffolding a project and running p
 .agents/skills/verify/scripts/run.sh <name>    # extra args pass to pytest, e.g. -k test_smoke
 ```
 
-- The scaffold's `test_smoke` prints the HA version and time zone and asserts `sun.sun` exists. Keep it as the first test: it proves the
+- The scaffold's `test_smoke` prints the HA version and time zone and asserts `sun.sun` is above or below the horizon. Keep it as the first test: it proves the
   instance is usable, beyond merely started.
 - Ready is the log line `Docker containers started successfully`. A run takes about 25 s when images are cached; a first pull takes minutes.
 - `pytest.ini` must stay. Without it, pytest walks up to the repo's `pyproject.toml` and uses its settings.
@@ -80,7 +83,8 @@ directory keeps `rm -rf` from deleting the project. Stop the run's own processes
 .agents/skills/verify/scripts/stop.sh <name>
 ```
 
-Then run `doctor.sh`. When it reports a stranded compose project, take it down by the project ID it prints:
+`stop.sh` kills `pytest` before the plugin's teardown runs, so the containers stay up. Run `doctor.sh <name>` and take down the stranded compose
+project by the ID it prints:
 
 ```bash
 docker compose -p <project-id> down -v
