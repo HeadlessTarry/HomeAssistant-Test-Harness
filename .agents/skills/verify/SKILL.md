@@ -1,76 +1,92 @@
 ---
 name: verify
 description: >-
-  Experiment with the ha_integration_test_harness plugin from a throwaway downstream project against a real HA container,
-  without editing the repo's tests. Use to try a change, reproduce a bug, or see what a downstream user sees before writing a test in examples/.
+  Drive the ha_integration_test_harness pytest plugin the way a downstream user does: a throwaway project under .verify/ runs pytest against
+  real Home Assistant containers, with evidence kept. Use to prove a harness change, reproduce a bug, or see what a downstream user sees before
+  writing a test in examples/.
 ---
 
-# Verify the harness by experiment
+# Verify the harness by driving it
 
-The harness is a pytest plugin. Its user runs `pytest` in a repo that has `home_assistant/configuration.yaml`. To experiment, make a
-throwaway repo like that and run `pytest` in it. Lasting checks belong in `examples/`. `examples/test_downstream_sessions.py` shows the same approach as
-permanent `pytester` tests.
+The harness is a pytest plugin. Its user runs `pytest` in a project that has `home_assistant/configuration.yaml`. To verify, scaffold a throwaway
+project like that under `.verify/projects/<name>/`, write a test against the public fixtures, and run it. `.verify/` is gitignored. Lasting
+checks belong in `examples/`.
 
-## Setup
+Pick the recipe from the feature map: [features/README.md](features/README.md).
 
-Run `./setup_dev_env.sh --skip-checks` one time per checkout. It installs `src/` in editable mode, so your edits take effect on the next run.
+## Doctor
 
-Check that you are testing this checkout and that Docker is up:
-
-```bash
-uv run python -c "import ha_integration_test_harness as h; print(h.__file__)"   # must be under this checkout's src/
-docker info --format '{{.ServerVersion}}'
-```
-
-## Run an experiment
-
-Create a scratch project under `.verify/` (gitignored):
-
-```text
-.verify/<name>/
-├── pytest.ini                        # [pytest] plus any plugin options (ha_image, ha_exclude_files, ha_persistent_entities_path)
-├── home_assistant/configuration.yaml # default_config: plus the automations or helpers under test
-├── tmp/                              # created by the run command; the plugin stages HA config here (see Cleanup)
-└── test_experiment.py                # uses home_assistant, time_machine, docker fixtures
-```
-
-`pytest.ini` is required. Without it, pytest walks up to the repo's `pyproject.toml` and uses its settings.
-
-Run it from inside the scratch project:
+Run this first, and again whenever anything looks off:
 
 ```bash
-cd .verify/<name> && mkdir -p tmp && env -u HOME_ASSISTANT_CONFIG_ROOT TMPDIR="$PWD/tmp" uv run pytest -p no:cacheprovider --log-cli-level=INFO
+.agents/skills/verify/scripts/doctor.sh
 ```
 
-- The `env -u` removes the config-root variable. If it is set (for example from the repo's `.env`), the plugin uses `examples/` instead of your scratch
-  config.
-- A run takes about 30 s when images are cached. The log line `Docker containers started successfully` means HA is up. At session end the
-  plugin removes its containers, even when tests fail.
-- To try a specific HA version, set `HA_IMAGE=homeassistant/home-assistant:<tag>` or add `ha_image = ...` to `pytest.ini`.
+It is read-only and checks three things: the plugin imports from this checkout's `src/`, the Docker daemon answers, and no containers from an
+interrupted run of this checkout are still up. A failed import means `./setup_dev_env.sh --skip-checks` has not run in this checkout; it
+installs `src/` in editable mode, so later edits take effect on the next run. Run the doctor between runs: while a run is live, its own
+containers count as stranded.
 
-The docs describe each fixture and method: `docs/home-assistant-fixture.md`, `docs/time-machine-fixture.md`, and `docs/persistent-entities.md`. Copy test
-patterns from `examples/`.
+## Launch
 
-## What counts as proof
+The plugin starts HA itself; launching means scaffolding a project and running pytest in it.
 
-- The scratch test uses only the public API from `ha_integration_test_harness` and the fixtures. Do not use `_private` methods.
-- The pytest output shows the action ran against live containers and the expected end state.
-- Break the expectation one time and confirm the test fails. A test that only ever passed proves nothing.
+```bash
+.agents/skills/verify/scripts/new.sh <name>    # writes .verify/projects/<name>/ with pytest.ini, home_assistant/configuration.yaml, test_experiment.py
+.agents/skills/verify/scripts/run.sh <name>    # extra args pass to pytest, e.g. -k test_smoke
+```
+
+- The scaffold's `test_smoke` prints the HA version and time zone and asserts `sun.sun` exists. Keep it as the first test: it proves the
+  instance is usable, beyond merely started.
+- Ready is the log line `Docker containers started successfully`. A run takes about 25 s when images are cached; a first pull takes minutes.
+- `pytest.ini` must stay. Without it, pytest walks up to the repo's `pyproject.toml` and uses its settings.
+- `run.sh` unsets `HOME_ASSISTANT_CONFIG_ROOT` (the repo's `.env` points it at `examples/home_assistant`) and sets `TMPDIR` to the project's
+  `tmp/`, where the plugin stages the HA config.
+- Each run gets its own compose project and ports, so several runs, and other sessions' runs, go side by side.
+- To try another HA version, add `ha_image = homeassistant/home-assistant:<tag>` to `pytest.ini`.
+
+## Drive
+
+Edit `.verify/projects/<name>/test_experiment.py` and the project's `home_assistant/` config, then rerun `run.sh`. Each feature file in
+[features/](features/README.md) gives the calls and the observable end state. The full API is in `docs/home-assistant-fixture.md`,
+`docs/time-machine-fixture.md` and `docs/persistent-entities.md`; copy patterns from `examples/`.
+
+## Evidence
+
+`run.sh` writes `.verify/evidence/<name>/<stamp>.log` (the full pytest output with live logs and `print` output), `<stamp>.xml` (JUnit) and
+`<stamp>.exit` (the pytest exit code), and prints those paths last. A proof meets all of these:
+
+- The test uses only the public API from `ha_integration_test_harness` and the fixtures, the path a downstream user takes. `_private` methods
+  are internals.
+- The log shows the action ran against live containers and the expected end state was read back from HA.
+- One run with the expectation deliberately broken exits `1` and its log names the mismatch. A test that only ever passed proves nothing.
+- Report the evidence paths with the feature ID from the map.
 
 ## Cleanup
 
-Delete `.verify/<name>/` when you are done. Each harness session cleans up its own containers. Other sessions on the same machine also run harness
-containers, so never remove containers by name pattern.
-
-If a run was interrupted (Ctrl-C, killed shell), its containers keep running. Find them by their HA `/config` mount, which `TMPDIR` put under your scratch project:
+Each run's plugin removes its own containers at session end, even when tests fail. Then delete the project and keep the evidence:
 
 ```bash
-docker inspect $(docker ps -aq --filter label=com.docker.compose.service=homeassistant) \
-  --format '{{index .Config.Labels "com.docker.compose.project"}} {{range .Mounts}}{{if eq .Destination "/config"}}{{.Source}}{{end}}{{end}}'
-docker compose -p <project-id-whose-mount-is-your-.verify-dir> down -v
+rm -rf .verify/projects/<name>
+```
+
+`.verify/evidence/<name>/` survives cleanup. Other sessions on this machine run harness containers and pytest processes too, so stop only what
+your run started.
+
+An interrupted run (Ctrl-C, killed shell) leaves two things behind. On Windows, killing the shell leaves `pytest` running, and its working
+directory keeps `rm -rf` from deleting the project. Stop the run's own processes, found by the evidence path in their command lines:
+
+```bash
+.agents/skills/verify/scripts/stop.sh <name>
+```
+
+Then run `doctor.sh`. When it reports a stranded compose project, take it down by the project ID it prints:
+
+```bash
+docker compose -p <project-id> down -v
 ```
 
 ## When the experiment works
 
-If the behavior is worth keeping, add a test to `examples/`. Use `examples/test_downstream_sessions.py` (pytester) for session-level behavior such as config
-discovery, ini options, startup failures, and teardown. Use a normal fixture-based test for everything else. Then run `./run_checks.sh`.
+If the behavior is worth keeping, add a test to `examples/`. Use `examples/test_downstream_sessions.py` (pytester) for session-level behavior
+such as config discovery, ini options, startup failures and teardown. Use a fixture-based test for everything else. Then run `./run_checks.sh`.
