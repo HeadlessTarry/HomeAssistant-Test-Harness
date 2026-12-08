@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "✅ Running pre-commit checks..."
+echo "✅ Running hook checks..."
 # no-commit-to-branch guards commits, not code; skip it so checks also pass on main.
-SKIP=no-commit-to-branch uv run --locked pre-commit run --all-files
+SKIP=no-commit-to-branch uv run --locked prek run --all-files
 
 echo ""
 echo "🔗 Checking Markdown links, external URLs included..."
-uv run --locked pre-commit run check-markdown-links-online --all-files --hook-stage manual
+uv run --locked prek run check-markdown-links-online --all-files --hook-stage manual
+
+echo ""
+echo "🧪 Running unit tests with coverage..."
+# The harness is a pytest plugin, so measure with `coverage run -m pytest`: `pytest --cov`
+# starts measuring after the plugin is imported and would miss its import-time lines.
+# Unit coverage is printed without a gate; the example run below holds the gate (ADR 0013).
+uv run --locked coverage run -m pytest tests/
+uv run --locked coverage report
 
 echo ""
 echo "🧪 Running example tests with coverage..."
@@ -16,9 +24,7 @@ if [[ ! -f .env ]]; then
     echo "   Please run ./setup_dev_env.sh to generate .env before running run_checks.sh."
     exit 1
 fi
-# The harness is a pytest plugin, so measure with `coverage run -m pytest`: `pytest --cov`
-# starts measuring after the plugin is imported and would miss its import-time lines.
-# The tests are the examples in examples/. The floor is the coverage measured when the gate was added (74%); ramp it to 90%.
+# The floor is the coverage measured when the gate was added (74%); ramp it to 90%.
 COVERAGE_FLOOR=74
 uv run --locked --env-file .env coverage run -m pytest examples/
 uv run --locked coverage report --fail-under="$COVERAGE_FLOOR"

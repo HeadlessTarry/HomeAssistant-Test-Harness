@@ -6,7 +6,7 @@ uv sync --locked
 
 echo ""
 echo "🪝 Setting up git hooks..."
-uv run --locked pre-commit install
+uv run --locked prek install --scope repo
 
 echo ""
 echo "🌱 Creating .env file..."
