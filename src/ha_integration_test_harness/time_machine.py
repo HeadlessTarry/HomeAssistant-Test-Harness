@@ -3,12 +3,15 @@
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil.relativedelta import relativedelta
 
 from .exceptions import TimeMachineError
+
+if TYPE_CHECKING:
+    from .homeassistant_client import HomeAssistant
 
 logger = logging.getLogger(__name__)
 
@@ -191,11 +194,12 @@ class TimeMachine:
             local_naive = local_naive.replace(second=second)
 
         # Detect non-existent hour (spring-forward gap).
-        # Attaching the timezone with fold=0 and round-tripping back to local will return a
-        # different wall-clock time if the hour doesn't exist (the UTC instant maps to a time
-        # after the gap was skipped).
+        # Attaching the timezone with fold=0 and round-tripping through UTC back to local will
+        # return a different wall-clock time if the hour doesn't exist (the UTC instant maps to
+        # a time after the gap was skipped). The round trip must go through UTC: astimezone()
+        # to a datetime's own tzinfo returns it unchanged.
         dt_aware_f0 = local_naive.replace(tzinfo=self._tz, fold=0)
-        back_local = dt_aware_f0.astimezone(self._tz)
+        back_local = dt_aware_f0.astimezone(UTC).astimezone(self._tz)
         if back_local.hour != local_naive.hour or back_local.minute != local_naive.minute or back_local.second != local_naive.second:
             tz_name = self._tz.key or str(self._tz)
             raise ValueError(
@@ -627,3 +631,74 @@ class TimeMachine:
 
         # Call the callback
         self._override_sun_callback(state=state, elevation=elevation, azimuth=azimuth)
+
+
+def create_time_machine(home_assistant: HomeAssistant) -> TimeMachine:
+    """Build a TimeMachine that controls time in ``home_assistant`` over its WebSocket time commands.
+
+    Reads the timezone from Home Assistant's config so ``jump_to_next`` takes local wall-clock times.
+
+    Args:
+        home_assistant: The client for the Home Assistant instance whose clock to control.
+
+    Returns:
+        A TimeMachine wired to ``home_assistant``.
+
+    Raises:
+        RuntimeError: If Home Assistant's config cannot be fetched or names an unrecognised timezone.
+    """
+    try:
+        ha_config = home_assistant.get_config()
+        timezone_str = ha_config.get("time_zone")
+    except Exception as e:
+        raise RuntimeError(f"time_machine fixture: failed to fetch Home Assistant config at session startup — is Home Assistant healthy? Underlying error: {e}") from e
+
+    def _apply_time_change(target_dt: datetime) -> None:
+        if target_dt.tzinfo is None:
+            target_dt = target_dt.replace(tzinfo=UTC)
+        timestamp_str = target_dt.isoformat()
+        home_assistant.ws_time_set(timestamp_str)
+
+    def _advance_time(delta: timedelta) -> None:
+        # Break large advances into chunks to handle cascading timers
+        # Each chunk is a separate WebSocket call to avoid cumulative timeouts
+        # Use adaptive chunk size based on total duration to avoid too many iterations
+        total_seconds = delta.total_seconds()
+        if total_seconds <= 300:  # 5 minutes or less
+            chunk_size = 60.0  # Max 5 iterations
+        elif total_seconds <= 3600:  # 1 hour or less
+            chunk_size = 300.0  # 5 minutes, max 12 iterations
+        elif total_seconds <= 86400:  # 1 day or less
+            chunk_size = 3600.0  # 1 hour, max 24 iterations
+        else:  # More than 1 day
+            chunk_size = 86400.0  # 1 day, max 365 iterations for 1 year
+
+        remaining = total_seconds
+        while remaining > 0:
+            chunk = min(chunk_size, remaining)
+            home_assistant.ws_time_advance(chunk)
+            remaining -= chunk
+
+    def _get_current_time_ws() -> datetime:
+        result = home_assistant.ws_time_get()
+        return datetime.fromisoformat(result["timestamp"])
+
+    def _override_sun_callback(state: str | None = None, elevation: float | None = None, azimuth: float | None = None) -> dict[str, Any]:
+        return home_assistant.ws_sun_override(state=state, elevation=elevation, azimuth=azimuth)
+
+    try:
+        return TimeMachine(
+            apply_time_change=_apply_time_change,
+            advance_time=_advance_time,
+            get_current_time_ws=_get_current_time_ws,
+            get_entity_state=home_assistant.get_state,
+            timezone=timezone_str,
+            override_sun_callback=_override_sun_callback,
+        )
+    except ValueError as e:
+        raise RuntimeError(
+            f"time_machine fixture: Home Assistant returned an unrecognised timezone '{timezone_str}'. "
+            f"Check the 'time_zone' field in your HA configuration.yaml. "
+            f"See: https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/blob/main/docs/usage.md "
+            f"Underlying error: {e}"
+        ) from e

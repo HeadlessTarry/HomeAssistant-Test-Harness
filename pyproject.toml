@@ -69,7 +69,8 @@ dev = [
 required-version = ">=0.11.8"
 
 [tool.pytest.ini_options]
-testpaths = ["examples"]
+# A bare `pytest` runs the unit tests; the examples start containers and run only when named (`pytest examples/`).
+testpaths = ["tests"]
 addopts = "-p pytester"
 python_files = "test_*.py"
 python_classes = "Test*"

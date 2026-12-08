@@ -29,6 +29,8 @@ To also run the full checks, omit the flag:
 ./setup_dev_env.sh
 ```
 
+To run the unit tests or the examples on their own, see [running-checks.md](running-checks.md#-run-the-tests).
+
 The development dependencies live in the `dev` group under `[dependency-groups]` in `pyproject.toml`. The lockfile `uv.lock` is committed, and a dependency change goes through `uv add --dev <package>`.
 
 ## 🔌 Using an editable install in another project
@@ -57,7 +59,9 @@ HomeAssistant-Test-Harness/
 │   ├── time_machine.py                # Time manipulation
 │   ├── exceptions.py                  # Exception hierarchy
 │   └── containers/                    # Docker configurations
-├── examples/                          # Example tests, which are also the harness's own tests
+├── tests/                             # Unit tests, run by a bare `pytest`
+│   └── fakes/                         # Shared fakes for the Docker CLI, HTTP and WebSocket boundaries
+├── examples/                          # Example tests against real containers, run with `pytest examples/`
 ├── docs/                              # User and developer documentation
 ├── .github/workflows/                 # CI/CD pipelines
 ├── pyproject.toml                     # Package metadata
