@@ -35,6 +35,8 @@ The harness has two test suites ([ADR 0013](adr/0013-unit-test-pyramid.md)):
   uv run --env-file .env pytest examples/
   ```
 
+The custom component that runs inside Home Assistant is unit-tested in `tests/component/`. Its tests load the component from `src/` into a real in-process Home Assistant from the `homeassistant` dev dependency, and send it the same WebSocket commands the harness sends. They need no container.
+
 The shared fakes for the I/O boundaries live in `tests/fakes/`, and `tests/conftest.py` installs them as the `fake_docker_cli`, `fake_http` and `fake_websocket` fixtures. `tests/test_time_machine.py` shows the pattern.
 
 ## 🎯 Run a single hook
