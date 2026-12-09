@@ -100,3 +100,9 @@ explicit_package_bases = true
 # Paths stay relative to the repo root so SonarQube can match them.
 relative_files = true
 source = ["src"]
+omit = [
+    # The entrypoint wrapper only runs inside the Home Assistant container, so no unit test can reach it.
+    # The shell scripts beside it (entrypoint.sh, generate_long_lived_token.sh) are likewise container-only,
+    # and coverage measures Python only; sonar-project.properties excludes them from Sonar's coverage.
+    "src/ha_integration_test_harness/containers/homeassistant/hass_wrapper.py",
+]

@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.fakes import FakeDockerCli, FakeHttp, FakeWebSocketServer
+from tests.fakes import FakeDockerCli, FakeHttp, FakeWebSocketServer, compose_ps_line
 
 
 @pytest.fixture
@@ -27,3 +27,26 @@ def fake_docker_cli(monkeypatch: pytest.MonkeyPatch) -> FakeDockerCli:
     fake = FakeDockerCli()
     fake.install(monkeypatch)
     return fake
+
+
+@pytest.fixture
+def ha_api(fake_http: FakeHttp) -> FakeHttp:
+    """Home Assistant's REST API answering the diagnostics' probes, so no test makes a real request."""
+    for path in ("/api/", "/api/states", "/"):
+        fake_http.on("GET", path, {})
+    return fake_http
+
+
+@pytest.fixture
+def docker_cli(fake_docker_cli: FakeDockerCli, ha_api: FakeHttp) -> FakeDockerCli:
+    """A Docker CLI whose compose project comes up healthy, with the diagnostics' commands answered."""
+    fake_docker_cli.on("docker", "stats", stdout="NAME  CPU\nrun-homeassistant-1  3%")
+    fake_docker_cli.on("docker", "inspect", stdout="/run-homeassistant-1: State=running, Restarts=0, ExitCode=0, OOMKilled=false")
+    fake_docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stdout="healthy\n")
+    fake_docker_cli.on("docker", "network", "inspect", stdout='[{"Name": "run_default"}]')
+    fake_docker_cli.on("docker", "exec", stdout="LISTEN 8123")
+    fake_docker_cli.on("docker", "logs", stdout="Home Assistant started")
+    fake_docker_cli.on_compose("up")
+    fake_docker_cli.on_compose("down")
+    fake_docker_cli.on_compose("ps", stdout=compose_ps_line())
+    return fake_docker_cli
