@@ -1,10 +1,14 @@
 """Checks that FakeDockerCli behaves like ``subprocess.run``, until a module's tests use it."""
 
+import json
 import subprocess
 
 import pytest
+import requests
+import websocket
 
-from tests.fakes import FakeDockerCli
+from ha_integration_test_harness import homeassistant_client
+from tests.fakes import FakeClock, FakeDockerCli, FakeHttp, FakeWebSocketServer
 
 
 def test_answers_by_the_longest_matching_prefix(fake_docker_cli: FakeDockerCli) -> None:
@@ -63,3 +67,46 @@ def test_runs_an_answer_s_effect_with_the_call(fake_docker_cli: FakeDockerCli) -
     subprocess.run(["docker", "compose", "up"], env={"HA_CONFIG_ROOT": "/staged"}, check=False)
 
     assert seen == [(["docker", "compose", "up"], {"HA_CONFIG_ROOT": "/staged"})]
+
+
+def test_http_sequence_answers_in_turn_then_repeats_the_last(fake_http: FakeHttp) -> None:
+    fake_http.on_sequence("GET", "/api/states/sensor.x", [{"state": "a"}, {"state": "b"}])
+
+    answers = [requests.get("http://ha.test/api/states/sensor.x", timeout=1).json()["state"] for _ in range(3)]
+
+    assert answers == ["a", "b", "b"]
+
+
+def test_http_error_raises_the_given_exception(fake_http: FakeHttp) -> None:
+    fake_http.on_error("GET", "/api/config", requests.ConnectionError("refused"))
+
+    with pytest.raises(requests.ConnectionError, match="refused"):
+        requests.get("http://ha.test/api/config", timeout=1)
+    assert [request.path for request in fake_http.requests] == ["/api/config"]
+
+
+def test_websocket_connection_failure_raises_the_given_exception(fake_websocket: FakeWebSocketServer) -> None:
+    fake_websocket.fail_connection(websocket.WebSocketTimeoutException("timed out"))
+
+    with pytest.raises(websocket.WebSocketTimeoutException, match="timed out"):
+        websocket.WebSocket().connect("ws://ha.test/api/websocket")  # type: ignore[no-untyped-call]
+
+
+def test_websocket_rejected_auth_answers_auth_invalid(fake_websocket: FakeWebSocketServer) -> None:
+    fake_websocket.reject_auth()
+    connection = websocket.WebSocket()
+    connection.connect("ws://ha.test/api/websocket")  # type: ignore[no-untyped-call]
+    connection.recv()
+
+    connection.send(json.dumps({"type": "auth", "access_token": "bad"}))
+
+    assert json.loads(connection.recv()) == {"type": "auth_invalid"}
+
+
+def test_clock_sleep_advances_time_without_waiting(fake_clock: FakeClock) -> None:
+    started = homeassistant_client.time.time()
+
+    homeassistant_client.time.sleep(2.5)
+
+    assert homeassistant_client.time.time() - started == 2.5
+    assert fake_clock.sleeps == [2.5]

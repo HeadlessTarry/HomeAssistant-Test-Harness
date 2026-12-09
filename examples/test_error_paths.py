@@ -11,7 +11,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ha_integration_test_harness import HomeAssistant
 from ha_integration_test_harness import conftest as harness_conftest
 from ha_integration_test_harness.docker_manager import DockerComposeManager, DockerContainer
 from ha_integration_test_harness.exceptions import DockerError, HomeAssistantTimeoutError, PersistentEntityError, TimeMachineError
@@ -136,26 +135,6 @@ class TestTimeMachineErrors:
         machine = TimeMachine(apply_time_change=MagicMock(), advance_time=advance, get_current_time_ws=MagicMock(return_value=datetime(2026, 1, 1)))
         with pytest.raises(TimeMachineError, match="websocket closed"):
             machine.fast_forward(timedelta(hours=1))
-
-
-class TestHomeAssistantClientFallbacks:
-    @staticmethod
-    def _client() -> HomeAssistant:
-        return HomeAssistant.__new__(HomeAssistant)
-
-    def test_reference_date_falls_back_to_real_utc_date_when_fake_clock_is_unavailable(self) -> None:
-        client = self._client()
-        with patch.object(client, "ws_time_get", side_effect=RuntimeError("no websocket")):
-            assert client._get_reference_date() == datetime.now(UTC).date()
-
-    def test_local_timezone_falls_back_to_utc_when_config_is_unavailable(self) -> None:
-        client = self._client()
-        with patch.object(client, "get_config", side_effect=RuntimeError("no config")):
-            assert client._get_local_timezone() == UTC
-
-    def test_naive_history_timestamp_is_read_as_utc(self) -> None:
-        parsed = self._client()._parse_history_timestamp({"last_changed": "2026-01-01T10:00:00"})
-        assert parsed == datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
 
 
 class TestSunPresetErrors:

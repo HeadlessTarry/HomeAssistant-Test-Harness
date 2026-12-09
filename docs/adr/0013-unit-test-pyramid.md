@@ -13,7 +13,8 @@ message format was tested that way. Coverage was measured from the examples, so 
 The harness's own tests form a pyramid of two suites:
 
 - **Unit tests** in `tests/` start no container, make no network call and open no HA connection. They fake only the I/O boundaries: `subprocess` (the Docker CLI),
-  HTTP requests to the HA REST API, and the WebSocket connection. Everything inside the harness runs for real. The custom component, which runs inside HA, is
+  HTTP requests to the HA REST API, and the WebSocket connection. They also fake the clock that polling and retry loops sleep on, so those loops run instantly.
+  Everything else inside the harness runs for real. The custom component, which runs inside HA, is
   unit-tested in-process against the `homeassistant` package.
 - **Examples** in `examples/` show each public fixture feature working end to end against real HA, one test per feature or use case, and double as documentation
   for downstream users. Edge cases, error paths, message formatting and similar logic belong in unit tests.
