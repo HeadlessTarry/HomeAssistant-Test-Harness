@@ -5,6 +5,7 @@ Docker commands through ``subprocess.run``, which ``FakeDockerCli`` answers.
 """
 
 import logging
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -455,3 +456,83 @@ class TestDiagnostics:
 
         assert "Exit Code: 1" in diagnostics
         assert "Traceback: boom" in diagnostics
+
+
+class TestDiagnosticsCollectors:
+    """Each diagnostic section, observed through ``get_container_diagnostics`` with only Docker and HTTP faked."""
+
+    def test_inspects_the_network_of_the_compose_project(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        project = next(call[3] for call in docker_cli.calls if call[:3] == ["docker", "compose", "-p"])
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert ["docker", "network", "inspect", f"{project}_default"] in docker_cli.calls
+        assert "DOCKER NETWORK STATE" in diagnostics
+        assert "run_default" in diagnostics
+
+    def test_a_failing_network_inspect_is_reported(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "network", "inspect", stderr="network not found", returncode=1)
+
+        assert "Failed to inspect Docker network: network not found" in started.get_container_diagnostics()
+
+    def test_runs_the_in_container_commands_in_the_home_assistant_container(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", stdout="PID COMMAND\n1 python3 -m homeassistant")
+
+        diagnostics = started.get_container_diagnostics()
+
+        exec_calls = [call for call in docker_cli.calls if call[:2] == ["docker", "exec"]]
+        assert len(exec_calls) == 2
+        assert all(call[2] == HA_CONTAINER_NAME for call in exec_calls)
+        assert "TCP CONNECTION STATE" in diagnostics
+        assert "HA PROCESS STATE" in diagnostics
+        assert "python3 -m homeassistant" in diagnostics
+
+    def test_a_failing_in_container_command_reports_its_stderr(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", stderr="exec failed", returncode=1)
+
+        assert "exec failed" in started.get_container_diagnostics()
+
+    def test_probes_each_endpoint_and_reports_its_response_time(self, started: DockerComposeManager) -> None:
+        diagnostics = started.get_container_diagnostics()
+
+        assert re.findall(r"^(/\S*): HTTP 200 \(\d+\.\d\ds\)$", diagnostics, re.MULTILINE) == ["/api/", "/api/states", "/"]
+
+    def test_a_timing_out_api_is_reported_and_contradicts_a_healthy_container(self, started: DockerComposeManager, monkeypatch: pytest.MonkeyPatch) -> None:
+        def time_out(_url: str, **_kwargs: Any) -> None:
+            raise requests.Timeout
+
+        monkeypatch.setattr(requests, "get", time_out)
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert "Request timed out after 10s" in diagnostics
+        assert "/api/states: TIMEOUT" in diagnostics
+        assert "Docker reports healthy but API is unreachable" in diagnostics
+
+    def test_a_failing_health_inspect_is_reported(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stderr="no such container", returncode=1)
+
+        assert "Failed to get Docker health status: no such container" in started.get_container_diagnostics()
+
+    def test_reads_the_extended_logs_of_the_home_assistant_container(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "logs", "--tail=500", HA_CONTAINER_ID, stdout="recent lines")
+        docker_cli.on("docker", "logs", "--since=2m", HA_CONTAINER_ID, stdout="last two minutes")
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert "--- Last 500 lines ---\nrecent lines" in diagnostics
+        assert "--- Last 2 minutes ---\nlast two minutes" in diagnostics
+
+    def test_empty_extended_logs_say_so(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "logs")
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert "--- Last 500 lines ---" not in diagnostics
+        assert "EXTENDED HA LOGS (LAST 500 LINES + LAST 2 MINUTES) ==========" + chr(10) + "<<empty>>" in diagnostics
+
+    @pytest.mark.parametrize("purpose", ["TCP state collection", "API probing", "health check correlation", "extended logs", "process state collection"])
+    def test_a_missing_home_assistant_container_is_reported_by_each_section(self, started: DockerComposeManager, docker_cli: FakeDockerCli, purpose: str) -> None:
+        docker_cli.on_compose("ps")
+
+        assert f"HA container not found for {purpose}" in started.get_container_diagnostics()
