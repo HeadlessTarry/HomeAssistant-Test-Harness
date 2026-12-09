@@ -1,0 +1,509 @@
+"""Unit tests for DockerComposeManager, run for real against the Docker CLI fake.
+
+The manager stages a real Home Assistant config directory under ``tmp_path`` and issues its
+Docker commands through ``subprocess.run``, which ``FakeDockerCli`` answers.
+"""
+
+import json
+import logging
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+import requests
+
+from ha_integration_test_harness.docker_manager import DockerComposeManager
+from ha_integration_test_harness.exceptions import DockerError, PersistentEntityError
+from tests.fakes import FakeDockerCli, FakeHttp
+
+HA_CONTAINER_ID = "abc123"
+HA_CONTAINER_NAME = "run-homeassistant-1"
+
+
+def compose_ps_line(**overrides: Any) -> str:
+    """One line of ``docker compose ps --format json`` output for the Home Assistant service."""
+    details = {
+        "ID": HA_CONTAINER_ID,
+        "Service": "homeassistant",
+        "Name": HA_CONTAINER_NAME,
+        "Status": "Up 5 seconds (healthy)",
+        "Health": "healthy",
+        "ExitCode": 0,
+        "State": "running",
+        "Ports": "0.0.0.0:49153->8123/tcp, [::]:49153->8123/tcp",
+    }
+    return json.dumps({**details, **overrides}) + "\n"
+
+
+def compose_command(call: list[str]) -> list[str]:
+    """A ``docker compose`` call without its ``-p <project>`` pair, whose project name is random."""
+    assert call[:3] == ["docker", "compose", "-p"]
+    return ["docker", "compose", *call[4:]]
+
+
+def compose_calls(fake_docker_cli: FakeDockerCli) -> list[list[str]]:
+    return [compose_command(call) for call in fake_docker_cli.calls if call[:2] == ["docker", "compose"]]
+
+
+@pytest.fixture
+def ha_config_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A downstream project's Home Assistant configuration, found through HOME_ASSISTANT_CONFIG_ROOT."""
+    root = tmp_path / "project" / "home_assistant"
+    root.mkdir(parents=True)
+    (root / "configuration.yaml").write_text("homeassistant:\n  name: My Home\n")
+    monkeypatch.setenv("HOME_ASSISTANT_CONFIG_ROOT", str(root))
+    return root
+
+
+@pytest.fixture
+def staging_area(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The directory the manager stages configuration into, so tests can see what is left behind."""
+    area = tmp_path / "staging"
+    area.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(area))
+    return area
+
+
+@pytest.fixture
+def ha_api(fake_http: FakeHttp) -> FakeHttp:
+    """Home Assistant's REST API answering the diagnostics' probes, so no test makes a real request."""
+    for path in ("/api/", "/api/states", "/"):
+        fake_http.on("GET", path, {})
+    return fake_http
+
+
+@pytest.fixture
+def docker_cli(fake_docker_cli: FakeDockerCli, ha_api: FakeHttp) -> FakeDockerCli:
+    """A Docker CLI whose compose project comes up healthy."""
+    fake_docker_cli.on("docker", "stats", stdout="NAME  CPU\nrun-homeassistant-1  3%")
+    fake_docker_cli.on("docker", "inspect", stdout="/run-homeassistant-1: State=running, Restarts=0, ExitCode=0, OOMKilled=false")
+    fake_docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stdout="healthy\n")
+    fake_docker_cli.on("docker", "network", "inspect", stdout='[{"Name": "run_default"}]')
+    fake_docker_cli.on("docker", "exec", stdout="LISTEN 8123")
+    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up")
+    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down")
+    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line())
+    fake_docker_cli.on("docker", "logs", stdout="Home Assistant started")
+    return fake_docker_cli
+
+
+@pytest.fixture
+def broken_docker_cli(docker_cli: FakeDockerCli) -> FakeDockerCli:
+    """A Docker CLI whose ``compose up --wait`` fails, with everything else reporting an unhappy daemon."""
+    docker_cli.on("docker", returncode=1, stderr="daemon unhappy")
+    docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down")
+    docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(Status="Up 2 minutes (unhealthy)", Health="unhealthy", Ports=""))
+    docker_cli.on("docker", "logs", stdout="Home Assistant is stuck")
+    docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up", stderr="container run-homeassistant-1 is unhealthy", returncode=1)
+    return docker_cli
+
+
+class TestStart:
+    def test_brings_the_compose_project_up_and_waits_for_it_to_be_healthy(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager()
+
+        manager.start()
+
+        assert compose_calls(docker_cli)[0] == ["docker", "compose", "up", "-d", "--wait"]
+        assert manager.get_home_assistant_url() == "http://localhost:49153"
+
+    def test_mounts_a_staged_copy_of_the_configuration_with_the_harness_component(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        (ha_config_root / "automations.yaml").write_text("[]\n")
+        manager = DockerComposeManager()
+
+        manager.start()
+
+        mounted = Path(docker_cli.kwargs[0]["env"]["HA_CONFIG_ROOT"])
+        assert mounted.parent == staging_area
+        assert (mounted / "automations.yaml").read_text() == "[]\n"
+        assert (mounted / "custom_components" / "ha_test_harness" / "manifest.json").is_file()
+        assert "ha_test_harness:" in (mounted / "configuration.yaml").read_text()
+        assert "ha_test_harness" not in (ha_config_root / "configuration.yaml").read_text()
+
+    def test_runs_the_bundled_compose_file_in_a_project_of_its_own(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        first, second = DockerComposeManager(), DockerComposeManager()
+
+        first.start()
+        second.start()
+
+        projects = {call[3] for call in docker_cli.calls if call[:3] == ["docker", "compose", "-p"]}
+        assert len(projects) == 2
+        assert Path(docker_cli.kwargs[0]["cwd"], "docker-compose.yaml").is_file()
+
+    def test_without_an_image_override_leaves_the_compose_default_image(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("HA_IMAGE", raising=False)
+        manager = DockerComposeManager()
+
+        manager.start()
+
+        assert "HA_IMAGE" not in docker_cli.kwargs[0]["env"]
+
+    def test_an_image_override_is_what_compose_is_asked_to_run(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager(ha_image="homeassistant/home-assistant:2026.7")
+
+        manager.start()
+
+        assert docker_cli.kwargs[0]["env"]["HA_IMAGE"] == "homeassistant/home-assistant:2026.7"
+
+    def test_reads_each_container_s_logs_for_diagnostics(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager()
+
+        manager.start()
+
+        assert ["docker", "logs", "--tail=200", HA_CONTAINER_ID] in docker_cli.calls
+        assert "Home Assistant started" in manager.get_container_diagnostics()
+
+    def test_a_missing_configuration_yaml_fails_before_any_docker_call(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_docker_cli: FakeDockerCli) -> None:
+        monkeypatch.setenv("HOME_ASSISTANT_CONFIG_ROOT", str(tmp_path / "nowhere"))
+
+        with pytest.raises(DockerError, match=r"configuration\.yaml not found at"):
+            DockerComposeManager()
+
+        assert fake_docker_cli.calls == []
+
+    def test_without_the_config_root_variable_looks_in_home_assistant_under_the_working_directory(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_docker_cli: FakeDockerCli) -> None:
+        monkeypatch.delenv("HOME_ASSISTANT_CONFIG_ROOT", raising=False)
+        monkeypatch.chdir(tmp_path)
+
+        with pytest.raises(DockerError, match=r"configuration\.yaml not found") as excinfo:
+            DockerComposeManager()
+        assert str(tmp_path / "home_assistant") in str(excinfo.value)
+
+        (tmp_path / "home_assistant").mkdir()
+        (tmp_path / "home_assistant" / "configuration.yaml").write_text("default_config:\n")
+        DockerComposeManager()
+
+    def test_without_docker_installed_says_so(self, ha_config_root: Path, staging_area: Path, fake_docker_cli: FakeDockerCli) -> None:
+        fake_docker_cli.without_docker()
+        manager = DockerComposeManager()
+
+        with pytest.raises(DockerError, match="'docker' command not found"):
+            manager.start()
+
+
+class TestStartupFailure:
+    def test_reports_why_compose_failed_and_what_the_containers_were_doing(self, ha_config_root: Path, staging_area: Path, broken_docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager()
+
+        with pytest.raises(DockerError) as excinfo:
+            manager.start()
+
+        message = str(excinfo.value)
+        assert "Failed to start docker-compose environment" in message
+        assert "container run-homeassistant-1 is unhealthy" in message
+        assert "Status: Up 2 minutes (unhealthy)" in message
+        assert "Home Assistant is stuck" in message
+
+    def test_a_health_wait_timeout_surfaces_the_compose_output(self, ha_config_root: Path, staging_area: Path, broken_docker_cli: FakeDockerCli) -> None:
+        broken_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up", stdout="Container run-homeassistant-1 Waiting", stderr="timeout waiting for container to become healthy", returncode=1)
+        manager = DockerComposeManager()
+
+        with pytest.raises(DockerError) as excinfo:
+            manager.start()
+
+        assert "timeout waiting for container to become healthy" in str(excinfo.value)
+        assert "Container run-homeassistant-1 Waiting" in str(excinfo.value)
+
+    def test_the_failed_project_can_still_be_torn_down(self, ha_config_root: Path, staging_area: Path, broken_docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager()
+        with pytest.raises(DockerError):
+            manager.start()
+
+        manager.stop()
+
+        assert compose_calls(broken_docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert list(staging_area.iterdir()) == []
+
+    def test_a_failure_to_stage_the_configuration_starts_nothing_and_leaves_no_staging_behind(
+        self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (ha_config_root / "configuration.yaml").write_text("homeassistant:\n  packages: [not, a, mapping]\n")
+        entities = ha_config_root.parent / "entities.yaml"
+        entities.write_text("input_boolean:\n  flag:\n")
+        manager = DockerComposeManager(persistent_entities_path=str(entities))
+
+        with pytest.raises(PersistentEntityError, match="not a block mapping"):
+            manager.start()
+
+        assert docker_cli.calls == []
+        assert list(staging_area.iterdir()) == []
+
+
+class TestStop:
+    def test_removes_the_containers_and_volumes_and_the_staged_configuration(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager()
+        manager.start()
+        assert len(list(staging_area.iterdir())) == 1
+
+        manager.stop()
+
+        assert compose_calls(docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert list(staging_area.iterdir()) == []
+
+    def test_a_second_stop_does_nothing(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        manager = DockerComposeManager()
+        manager.start()
+        manager.stop()
+        calls_after_first_stop = len(docker_cli.calls)
+
+        manager.stop()
+
+        assert len(docker_cli.calls) == calls_after_first_stop
+
+    def test_a_failing_compose_down_is_logged_and_the_staging_is_still_removed(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, caplog: pytest.LogCaptureFixture) -> None:
+        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down", stderr="network in use", returncode=1)
+        manager = DockerComposeManager()
+        manager.start()
+
+        with caplog.at_level(logging.WARNING):
+            manager.stop()
+
+        assert "Failed to stop docker-compose environment" in caplog.text
+        assert "network in use" in caplog.text
+        assert list(staging_area.iterdir()) == []
+
+    def test_without_docker_installed_teardown_still_cleans_up(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, caplog: pytest.LogCaptureFixture) -> None:
+        manager = DockerComposeManager()
+        manager.start()
+        docker_cli.without_docker()
+
+        with caplog.at_level(logging.WARNING):
+            manager.stop()
+
+        assert "'docker' command not found" in caplog.text
+        assert list(staging_area.iterdir()) == []
+
+    def test_before_start_there_is_nothing_to_stop(self, ha_config_root: Path, fake_docker_cli: FakeDockerCli) -> None:
+        DockerComposeManager().stop()
+
+        assert fake_docker_cli.calls == []
+
+
+class TestStagedConfiguration:
+    def stage(self, **options: Any) -> Path:
+        manager = DockerComposeManager(**options)
+        staged: Path = manager._stage_ha_config_with_entities()
+        return staged
+
+    def test_skips_storage_and_pycache(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / ".storage").mkdir()
+        (ha_config_root / ".storage" / "auth").write_text("secret")
+        (ha_config_root / "__pycache__").mkdir()
+
+        staged = self.stage()
+
+        assert not (staged / ".storage").exists()
+        assert not (staged / "__pycache__").exists()
+
+    @pytest.mark.parametrize(
+        ("patterns", "excluded", "kept"),
+        [
+            (["automations/test_automation.yaml"], ["automations/test_automation.yaml"], ["automations/keep_automation.yaml", "configuration.yaml"]),
+            (["automations/*.yaml"], ["automations/test_automation.yaml", "automations/keep_automation.yaml"], ["automations/notes.txt"]),
+            (["automations/test_automation.yaml", "automations/notes.txt"], ["automations/test_automation.yaml", "automations/notes.txt"], ["automations/keep_automation.yaml"]),
+            (["secrets.yaml"], ["secrets.yaml"], ["configuration.yaml"]),
+            (["nonexistent/path.yaml"], [], ["automations/test_automation.yaml", "secrets.yaml"]),
+            ([], [], ["automations/test_automation.yaml", "secrets.yaml"]),
+        ],
+        ids=["exact path", "glob", "several patterns", "top-level file", "pattern matching nothing", "no patterns"],
+    )
+    def test_leaves_out_the_files_the_exclusions_name(self, ha_config_root: Path, staging_area: Path, patterns: list[str], excluded: list[str], kept: list[str]) -> None:
+        (ha_config_root / "secrets.yaml").write_text("token: x\n")
+        (ha_config_root / "automations").mkdir()
+        for name in ("test_automation.yaml", "keep_automation.yaml", "notes.txt"):
+            (ha_config_root / "automations" / name).write_text("content")
+
+        staged = self.stage(exclude_files=patterns)
+
+        for path in excluded:
+            assert not (staged / path).exists(), path
+        for path in kept:
+            assert (staged / path).exists(), path
+
+    def test_persistent_entities_are_included_by_the_staged_configuration(self, ha_config_root: Path, staging_area: Path) -> None:
+        entities = ha_config_root.parent / "entities.yaml"
+        entities.write_text("input_boolean:\n  flag:\n")
+
+        staged = self.stage(persistent_entities_path=str(entities))
+
+        included = list(staged.glob("_harness_persistent_entities_*.yaml"))
+        assert len(included) == 1
+        assert included[0].read_text() == "input_boolean:\n  flag:\n"
+        assert f"test_harness: !include {included[0].name}" in (staged / "configuration.yaml").read_text()
+
+    def test_an_existing_harness_component_is_replaced_with_a_warning(self, ha_config_root: Path, staging_area: Path, caplog: pytest.LogCaptureFixture) -> None:
+        stale = ha_config_root / "custom_components" / "ha_test_harness"
+        stale.mkdir(parents=True)
+        (stale / "stale.txt").write_text("old")
+
+        with caplog.at_level(logging.WARNING):
+            staged = self.stage()
+
+        assert "will be overwritten" in caplog.text
+        assert (staged / "custom_components" / "ha_test_harness" / "manifest.json").is_file()
+
+
+class TestPersistentEntitiesFile:
+    @pytest.mark.parametrize(
+        ("content", "message"),
+        [(None, "not found"), ("key: [unclosed\n", "Invalid YAML"), ("", "non-empty YAML mapping"), ("- a\n- b\n", "non-empty YAML mapping")],
+        ids=["missing", "invalid YAML", "empty", "a list"],
+    )
+    def test_a_bad_file_is_rejected_before_anything_starts(self, ha_config_root: Path, content: str | None, message: str, fake_docker_cli: FakeDockerCli) -> None:
+        entities = ha_config_root.parent / "entities.yaml"
+        if content is not None:
+            entities.write_text(content)
+
+        with pytest.raises(PersistentEntityError, match=message):
+            DockerComposeManager(persistent_entities_path=str(entities))
+
+        assert fake_docker_cli.calls == []
+
+    def test_a_directory_is_rejected(self, ha_config_root: Path) -> None:
+        with pytest.raises(PersistentEntityError, match="not a file"):
+            DockerComposeManager(persistent_entities_path=str(ha_config_root))
+
+
+@pytest.fixture
+def started(ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> DockerComposeManager:
+    manager = DockerComposeManager()
+    manager.start()
+    return manager
+
+
+class TestContainerFiles:
+    def test_reads_a_file_from_the_container(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "cat", "/shared_data/.ha_token", stdout="the-token\n")
+
+        assert started.read_container_file("homeassistant", "/shared_data/.ha_token") == "the-token"
+
+    def test_reading_an_empty_file_is_an_error(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "cat", stdout="")
+
+        with pytest.raises(DockerError, match="is empty"):
+            started.read_container_file("homeassistant", "/shared_data/.ha_token")
+
+    def test_a_failed_read_carries_docker_s_stderr(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "cat", stderr="cat: no such file", returncode=1)
+
+        with pytest.raises(DockerError, match="no such file"):
+            started.read_container_file("homeassistant", "/missing")
+
+    def test_reading_from_an_unknown_service_is_an_error(self, started: DockerComposeManager) -> None:
+        with pytest.raises(DockerError, match="No container found for service mqtt"):
+            started.read_container_file("mqtt", "/x")
+
+    def test_reading_without_docker_installed_says_so(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.without_docker()
+
+        with pytest.raises(DockerError, match="'docker' command not found"):
+            started.read_container_file("homeassistant", "/x")
+
+    def test_writes_a_file_atomically_through_stdin(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", "-i")
+
+        started.write_container_file("homeassistant", "/config/it's here.yaml", "content")
+
+        call = docker_cli.calls[-1]
+        assert call[:5] == ["docker", "exec", "-i", HA_CONTAINER_NAME, "sh"]
+        assert call[-1] == "cat > '/config/it'\"'\"'s here.yaml.tmp' && mv '/config/it'\"'\"'s here.yaml.tmp' '/config/it'\"'\"'s here.yaml'"
+        assert docker_cli.kwargs[-1]["input"] == "content"
+
+    def test_a_failed_write_carries_docker_s_stderr(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "exec", "-i", stderr="read-only file system", returncode=1)
+
+        with pytest.raises(DockerError, match="read-only file system"):
+            started.write_container_file("homeassistant", "/config/x", "content")
+
+    def test_writing_without_docker_installed_says_so(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.without_docker()
+
+        with pytest.raises(DockerError, match="'docker' command not found"):
+            started.write_container_file("homeassistant", "/config/x", "content")
+
+    def test_writing_when_nothing_is_running_does_nothing(self, ha_config_root: Path, fake_docker_cli: FakeDockerCli) -> None:
+        DockerComposeManager().write_container_file("homeassistant", "/config/x", "content")
+
+        assert fake_docker_cli.calls == []
+
+
+class TestContainersHealthy:
+    def test_is_false_before_start(self, ha_config_root: Path, fake_docker_cli: FakeDockerCli) -> None:
+        assert DockerComposeManager().containers_healthy() is False
+
+    def test_is_true_when_every_container_is_running_and_healthy(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(State="running", Health="healthy"))
+
+        assert started.containers_healthy() is True
+
+    @pytest.mark.parametrize(
+        ("state", "health"),
+        [("exited", "healthy"), ("running", "unhealthy"), ("running", "starting")],
+    )
+    def test_is_false_when_a_container_has_stopped_or_is_not_healthy(self, started: DockerComposeManager, docker_cli: FakeDockerCli, state: str, health: str) -> None:
+        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(State=state, Health=health))
+
+        assert started.containers_healthy() is False
+
+    def test_is_false_when_compose_cannot_be_asked(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", returncode=1)
+
+        assert started.containers_healthy() is False
+
+
+class TestDiagnostics:
+    def test_collects_every_diagnostic_section_and_the_test_that_triggered_it(self, started: DockerComposeManager) -> None:
+        diagnostics = started.get_container_diagnostics(test_name="tests/test_x.py::test_y", test_duration=1.5)
+
+        for expected in (
+            "Test: tests/test_x.py::test_y",
+            "Duration: 1.50s",
+            "CPU",
+            "OOMKilled=false",
+            "run_default",
+            "LISTEN 8123",
+            "Home Assistant API reachable: HTTP 200",
+            "/api/states: HTTP 200",
+            "Docker health and API reachability agree (both healthy/reachable)",
+            "Home Assistant started",
+            "END DIAGNOSTICS",
+        ):
+            assert expected in diagnostics
+
+    def test_a_daemon_that_answers_nothing_still_yields_a_report(self, ha_config_root: Path, fake_docker_cli: FakeDockerCli) -> None:
+        fake_docker_cli.on("docker", returncode=1, stderr="daemon down")
+
+        diagnostics = DockerComposeManager().get_container_diagnostics()
+
+        assert "Failed to get docker stats" in diagnostics
+        assert "HA container not found" in diagnostics
+        assert diagnostics.endswith("END DIAGNOSTICS ==========")
+
+    def test_flags_a_health_check_that_disagrees_with_the_api(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stdout="unhealthy\n")
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert "Docker reports unhealthy but API is reachable" in diagnostics
+
+    def test_an_unreachable_api_is_reported_without_raising(self, started: DockerComposeManager, docker_cli: FakeDockerCli, monkeypatch: pytest.MonkeyPatch) -> None:
+        def refuse_connection(_url: str, **_kwargs: Any) -> None:
+            raise requests.ConnectionError
+
+        monkeypatch.setattr(requests, "get", refuse_connection)
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert "Home Assistant API UNREACHABLE: Connection refused" in diagnostics
+        assert "/api/states: CONNECTION REFUSED" in diagnostics
+        assert "API Reachable: no" in diagnostics
+
+    def test_reads_from_a_stopped_container_s_logs(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(Status="Exited (1) 3 seconds ago", ExitCode=1, Ports=""))
+        docker_cli.on("docker", "logs", stdout="", stderr="Traceback: boom")
+
+        diagnostics = started.get_container_diagnostics()
+
+        assert "Exit Code: 1" in diagnostics
+        assert "Traceback: boom" in diagnostics

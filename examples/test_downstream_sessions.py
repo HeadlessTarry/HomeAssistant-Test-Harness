@@ -1,8 +1,10 @@
-"""End-to-end tests of session-level behaviour, run as separate downstream pytest sessions via pytester.
+"""End-to-end test of session-level behaviour, run as a separate downstream pytest session via pytester.
 
-Each test builds a scratch downstream project (pytest.ini, home_assistant/) and runs pytest
-in a subprocess against it. This covers what a single examples session cannot: config auto-discovery from the
-working directory, pytest ini options, startup failures, and container teardown.
+The test builds a scratch downstream project (pytest.ini, home_assistant/) and runs pytest in a subprocess
+against it, with real containers. This covers what a single examples session cannot: config auto-discovery from
+the working directory, ini options reaching Home Assistant, and container teardown after a failing test.
+What the session issues to Docker, startup failures and image overrides are unit-tested in
+tests/test_plugin_lifecycle.py.
 """
 
 import json
@@ -97,59 +99,3 @@ def test_downstream_session_discovers_config_honours_exclusions_and_tears_down(d
     result.assert_outcomes(passed=1, failed=1)
     assert len(seen) == 1, f"expected one Home Assistant container for this session, saw {seen}"
     assert _containers_mounting(downstream.path / "tmp") == set(), "containers were not torn down"
-
-
-def test_session_without_harness_fixtures_starts_no_containers(downstream: pytest.Pytester) -> None:
-    """Tests that request no harness fixture must not start Docker."""
-    _write_ha_config(downstream.path, "default_config:\n")
-    downstream.makepyfile(test_plain="def test_plain():\n    assert True\n")
-
-    result, seen = _run_downstream_session(downstream)
-
-    result.assert_outcomes(passed=1)
-    assert seen == set()
-
-
-def test_missing_configuration_yaml_fails_at_startup(downstream: pytest.Pytester) -> None:
-    """Without home_assistant/configuration.yaml the session errors clearly and starts nothing."""
-    downstream.makepyfile(test_needs_ha="def test_needs_ha(home_assistant):\n    pass\n")
-
-    result, seen = _run_downstream_session(downstream)
-
-    result.assert_outcomes(errors=1)
-    result.stdout.fnmatch_lines(["*configuration.yaml not found at*"])
-    assert seen == set()
-
-
-def test_missing_persistent_entities_file_fails_at_startup(downstream: pytest.Pytester) -> None:
-    """A ha_persistent_entities_path that does not exist errors before any container starts."""
-    _write_ha_config(downstream.path, "default_config:\n")
-    downstream.makefile(".ini", pytest="[pytest]\nha_persistent_entities_path = missing.yaml\n")
-    downstream.makepyfile(test_needs_ha="def test_needs_ha(home_assistant):\n    pass\n")
-
-    result, seen = _run_downstream_session(downstream)
-
-    result.assert_outcomes(errors=1)
-    result.stdout.fnmatch_lines(["*Persistent entities file not found*missing.yaml*"])
-    assert seen == set()
-
-
-def test_ha_image_env_var_overrides_ini_and_reaches_docker(downstream: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
-    """HA_IMAGE beats the ha_image ini option, and the chosen image is what Docker is asked to run.
-
-    Both references are deliberately invalid (uppercase repository names), so Docker rejects the env one
-    without contacting a registry, and the proof is its error naming that reference.
-    """
-    ini_image = "Harness-Test-INI-Image:invalid"
-    env_image = "Harness-Test-ENV-Image:invalid"
-    _write_ha_config(downstream.path, "default_config:\n")
-    downstream.makefile(".ini", pytest=f"[pytest]\nha_image = {ini_image}\n")
-    downstream.makepyfile(test_needs_ha="def test_needs_ha(home_assistant):\n    pass\n")
-    monkeypatch.setenv("HA_IMAGE", env_image)
-
-    result, _ = _run_downstream_session(downstream)
-
-    result.assert_outcomes(errors=1)
-    result.stdout.fnmatch_lines([f"*unable to get image '{env_image}'*must be lowercase*"])
-    assert ini_image not in result.stdout.str()
-    assert _containers_mounting(downstream.path / "tmp") == set()
