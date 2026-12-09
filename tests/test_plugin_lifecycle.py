@@ -13,8 +13,7 @@ from typing import Any
 import pytest
 
 from ha_integration_test_harness import conftest as plugin
-from tests.fakes import FakeDockerCli, FakeHttp
-from tests.test_docker_manager import HA_CONTAINER_NAME, compose_calls, compose_ps_line
+from tests.fakes import HA_CONTAINER_NAME, FakeDockerCli, compose_ps_line
 
 DOCKER_TEST = "def test_uses_docker(docker):\n    pass\n"
 
@@ -24,7 +23,7 @@ class StagedConfigs:
 
     def __init__(self, fake_docker_cli: FakeDockerCli) -> None:
         self.files: list[set[str]] = []
-        fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up", effect=self._record)
+        fake_docker_cli.on_compose("up", effect=self._record)
 
     def _record(self, _args: list[str], kwargs: dict[str, Any]) -> None:
         root = Path(kwargs["env"]["HA_CONFIG_ROOT"])
@@ -32,7 +31,7 @@ class StagedConfigs:
 
 
 @pytest.fixture
-def downstream(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_docker_cli: FakeDockerCli, fake_http: FakeHttp) -> pytest.Pytester:
+def downstream(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, docker_cli: FakeDockerCli) -> pytest.Pytester:
     """A downstream project with a Home Assistant configuration, whose Docker CLI brings the compose project up healthy."""
     for var in ("HOME_ASSISTANT_CONFIG_ROOT", "HA_IMAGE"):
         monkeypatch.delenv(var, raising=False)
@@ -45,18 +44,8 @@ def downstream(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_p
     config.mkdir()
     (config / "configuration.yaml").write_text("default_config:\n")
 
-    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up")
-    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down")
-    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line())
-    fake_docker_cli.on("docker", "logs", stdout="Home Assistant started")
-    fake_docker_cli.on("docker", "inspect", stdout="state")
-    fake_docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stdout="healthy")
-    for path in ("/api/", "/api/states", "/"):
-        fake_http.on("GET", path, {})
-    fake_docker_cli.on("docker", "stats")
-    fake_docker_cli.on("docker", "network")
-    fake_docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "cat", "/shared_data/.ha_token", stdout="token")
-    fake_docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "sh")
+    docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "cat", "/shared_data/.ha_token", stdout="token")
+    docker_cli.on("docker", "exec", HA_CONTAINER_NAME, "sh")
     return pytester
 
 
@@ -86,7 +75,7 @@ class TestStartup:
         result = downstream.runpytest_inprocess()
 
         result.assert_outcomes(passed=2)
-        commands = compose_calls(fake_docker_cli)
+        commands = fake_docker_cli.compose_calls()
         assert commands.count(["docker", "compose", "up", "-d", "--wait"]) == 1
         assert commands[-1] == ["docker", "compose", "down", "-v"]
 
@@ -126,7 +115,7 @@ class TestIniOptions:
 
         result.assert_outcomes(errors=1)
         result.stdout.fnmatch_lines(["*Persistent entities file not found*missing.yaml*"])
-        assert compose_calls(fake_docker_cli) == []
+        assert fake_docker_cli.compose_calls() == []
 
     def test_a_relative_persistent_entities_path_is_resolved_against_the_ini_file(self, downstream: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> None:
         (downstream.path / "entities").mkdir()
@@ -161,7 +150,7 @@ class TestImageOverride:
         downstream.makepyfile(test_needs_docker=DOCKER_TEST)
         result = downstream.runpytest_inprocess()
         result.assert_outcomes(passed=1)
-        up = next(kwargs for call, kwargs in zip(fake_docker_cli.calls, fake_docker_cli.kwargs, strict=True) if call[4:] == ["up", "-d", "--wait"])
+        up = next(kwargs for call, kwargs in zip(fake_docker_cli.calls, fake_docker_cli.kwargs, strict=True) if call[:2] == ["docker", "compose"] and call[4:] == ["up", "-d", "--wait"])
         image: str | None = up["env"].get("HA_IMAGE")
         return image
 
@@ -188,8 +177,8 @@ class TestImageOverride:
 class TestStartupFailure:
     @pytest.fixture
     def failing_startup(self, downstream: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> pytest.Pytester:
-        fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up", stderr="container run-homeassistant-1 is unhealthy", returncode=1)
-        fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(Health="unhealthy", Ports=""))
+        fake_docker_cli.on_compose("up", stderr="container run-homeassistant-1 is unhealthy", returncode=1)
+        fake_docker_cli.on_compose("ps", stdout=compose_ps_line(Health="unhealthy", Ports=""))
         downstream.makepyfile(test_needs_docker="def test_one(docker):\n    pass\n\ndef test_two(docker):\n    pass\n")
         return downstream
 
@@ -203,7 +192,7 @@ class TestStartupFailure:
     def test_the_failed_project_is_still_torn_down(self, failing_startup: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> None:
         failing_startup.runpytest_inprocess()
 
-        assert compose_calls(fake_docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert fake_docker_cli.compose_calls()[-1] == ["docker", "compose", "down", "-v"]
 
     def test_the_staged_configuration_does_not_outlive_the_session(self, failing_startup: pytest.Pytester) -> None:
         failing_startup.runpytest_inprocess()
@@ -218,7 +207,7 @@ class TestTeardown:
         result = downstream.runpytest_inprocess()
 
         result.assert_outcomes(passed=1, failed=1)
-        assert compose_calls(fake_docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert fake_docker_cli.compose_calls()[-1] == ["docker", "compose", "down", "-v"]
 
     def test_diagnostics_are_logged_once_when_tests_fail(self, downstream: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> None:
         downstream.makepyfile(test_fails="def test_fails(docker):\n    assert False\n")
@@ -228,11 +217,11 @@ class TestTeardown:
         assert diagnostics_collected(fake_docker_cli) == 1
 
     def test_an_unhealthy_container_at_the_end_logs_diagnostics_before_teardown(self, downstream: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> None:
-        fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(State="exited", Health="unhealthy", Ports=""))
+        fake_docker_cli.on_compose("ps", stdout=compose_ps_line(State="exited", Health="unhealthy", Ports=""))
         downstream.makepyfile(test_passes=DOCKER_TEST)
 
         result = downstream.runpytest_inprocess()
 
         result.assert_outcomes(passed=1)
         assert diagnostics_collected(fake_docker_cli) == 1
-        assert compose_calls(fake_docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert fake_docker_cli.compose_calls()[-1] == ["docker", "compose", "down", "-v"]

@@ -1,5 +1,6 @@
 """Fake for ``subprocess`` calls to the Docker CLI."""
 
+import json
 import subprocess
 from collections.abc import Callable
 from typing import Any
@@ -7,6 +8,25 @@ from typing import Any
 import pytest
 
 Effect = Callable[[list[str], dict[str, Any]], None]
+
+
+HA_CONTAINER_ID = "abc123"
+HA_CONTAINER_NAME = "run-homeassistant-1"
+
+
+def compose_ps_line(**overrides: Any) -> str:
+    """One line of ``docker compose ps --format json`` output for the Home Assistant service."""
+    details = {
+        "ID": HA_CONTAINER_ID,
+        "Service": "homeassistant",
+        "Name": HA_CONTAINER_NAME,
+        "Status": "Up 5 seconds (healthy)",
+        "Health": "healthy",
+        "ExitCode": 0,
+        "State": "running",
+        "Ports": "0.0.0.0:49153->8123/tcp, [::]:49153->8123/tcp",
+    }
+    return json.dumps({**details, **overrides}) + "\n"
 
 
 class FakeDockerCli:
@@ -36,6 +56,14 @@ class FakeDockerCli:
         answer, to observe what the real command would see (a mounted directory, say).
         """
         self._answers[command] = (returncode, stdout, stderr, effect)
+
+    def on_compose(self, *subcommand: str, stdout: str = "", stderr: str = "", returncode: int = 0, effect: Effect | None = None) -> None:
+        """Answer every ``docker compose -p <any project> <subcommand>`` call, whatever its project name."""
+        self.on("docker", "compose", "-p", self.ANY, *subcommand, stdout=stdout, stderr=stderr, returncode=returncode, effect=effect)
+
+    def compose_calls(self) -> list[list[str]]:
+        """Every ``docker compose`` call, without its ``-p <project>`` pair."""
+        return [["docker", "compose", *call[4:]] for call in self.calls if call[:3] == ["docker", "compose", "-p"]]
 
     def without_docker(self) -> None:
         """Make every call fail as it does when the ``docker`` executable is not on ``PATH``."""

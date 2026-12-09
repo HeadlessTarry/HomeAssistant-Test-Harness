@@ -4,7 +4,6 @@ The manager stages a real Home Assistant config directory under ``tmp_path`` and
 Docker commands through ``subprocess.run``, which ``FakeDockerCli`` answers.
 """
 
-import json
 import logging
 import tempfile
 from pathlib import Path
@@ -15,35 +14,7 @@ import requests
 
 from ha_integration_test_harness.docker_manager import DockerComposeManager
 from ha_integration_test_harness.exceptions import DockerError, PersistentEntityError
-from tests.fakes import FakeDockerCli, FakeHttp
-
-HA_CONTAINER_ID = "abc123"
-HA_CONTAINER_NAME = "run-homeassistant-1"
-
-
-def compose_ps_line(**overrides: Any) -> str:
-    """One line of ``docker compose ps --format json`` output for the Home Assistant service."""
-    details = {
-        "ID": HA_CONTAINER_ID,
-        "Service": "homeassistant",
-        "Name": HA_CONTAINER_NAME,
-        "Status": "Up 5 seconds (healthy)",
-        "Health": "healthy",
-        "ExitCode": 0,
-        "State": "running",
-        "Ports": "0.0.0.0:49153->8123/tcp, [::]:49153->8123/tcp",
-    }
-    return json.dumps({**details, **overrides}) + "\n"
-
-
-def compose_command(call: list[str]) -> list[str]:
-    """A ``docker compose`` call without its ``-p <project>`` pair, whose project name is random."""
-    assert call[:3] == ["docker", "compose", "-p"]
-    return ["docker", "compose", *call[4:]]
-
-
-def compose_calls(fake_docker_cli: FakeDockerCli) -> list[list[str]]:
-    return [compose_command(call) for call in fake_docker_cli.calls if call[:2] == ["docker", "compose"]]
+from tests.fakes import HA_CONTAINER_ID, HA_CONTAINER_NAME, FakeDockerCli, compose_ps_line
 
 
 @pytest.fixture
@@ -66,36 +37,13 @@ def staging_area(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def ha_api(fake_http: FakeHttp) -> FakeHttp:
-    """Home Assistant's REST API answering the diagnostics' probes, so no test makes a real request."""
-    for path in ("/api/", "/api/states", "/"):
-        fake_http.on("GET", path, {})
-    return fake_http
-
-
-@pytest.fixture
-def docker_cli(fake_docker_cli: FakeDockerCli, ha_api: FakeHttp) -> FakeDockerCli:
-    """A Docker CLI whose compose project comes up healthy."""
-    fake_docker_cli.on("docker", "stats", stdout="NAME  CPU\nrun-homeassistant-1  3%")
-    fake_docker_cli.on("docker", "inspect", stdout="/run-homeassistant-1: State=running, Restarts=0, ExitCode=0, OOMKilled=false")
-    fake_docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stdout="healthy\n")
-    fake_docker_cli.on("docker", "network", "inspect", stdout='[{"Name": "run_default"}]')
-    fake_docker_cli.on("docker", "exec", stdout="LISTEN 8123")
-    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up")
-    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down")
-    fake_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line())
-    fake_docker_cli.on("docker", "logs", stdout="Home Assistant started")
-    return fake_docker_cli
-
-
-@pytest.fixture
 def broken_docker_cli(docker_cli: FakeDockerCli) -> FakeDockerCli:
     """A Docker CLI whose ``compose up --wait`` fails, with everything else reporting an unhappy daemon."""
     docker_cli.on("docker", returncode=1, stderr="daemon unhappy")
-    docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down")
-    docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(Status="Up 2 minutes (unhealthy)", Health="unhealthy", Ports=""))
+    docker_cli.on_compose("down")
+    docker_cli.on_compose("ps", stdout=compose_ps_line(Status="Up 2 minutes (unhealthy)", Health="unhealthy", Ports=""))
     docker_cli.on("docker", "logs", stdout="Home Assistant is stuck")
-    docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up", stderr="container run-homeassistant-1 is unhealthy", returncode=1)
+    docker_cli.on_compose("up", stderr="container run-homeassistant-1 is unhealthy", returncode=1)
     return docker_cli
 
 
@@ -105,7 +53,7 @@ class TestStart:
 
         manager.start()
 
-        assert compose_calls(docker_cli)[0] == ["docker", "compose", "up", "-d", "--wait"]
+        assert docker_cli.compose_calls()[0] == ["docker", "compose", "up", "-d", "--wait"]
         assert manager.get_home_assistant_url() == "http://localhost:49153"
 
     def test_mounts_a_staged_copy_of_the_configuration_with_the_harness_component(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
@@ -196,7 +144,7 @@ class TestStartupFailure:
         assert "Home Assistant is stuck" in message
 
     def test_a_health_wait_timeout_surfaces_the_compose_output(self, ha_config_root: Path, staging_area: Path, broken_docker_cli: FakeDockerCli) -> None:
-        broken_docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "up", stdout="Container run-homeassistant-1 Waiting", stderr="timeout waiting for container to become healthy", returncode=1)
+        broken_docker_cli.on_compose("up", stdout="Container run-homeassistant-1 Waiting", stderr="timeout waiting for container to become healthy", returncode=1)
         manager = DockerComposeManager()
 
         with pytest.raises(DockerError) as excinfo:
@@ -212,7 +160,7 @@ class TestStartupFailure:
 
         manager.stop()
 
-        assert compose_calls(broken_docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert broken_docker_cli.compose_calls()[-1] == ["docker", "compose", "down", "-v"]
         assert list(staging_area.iterdir()) == []
 
     def test_a_failure_to_stage_the_configuration_starts_nothing_and_leaves_no_staging_behind(
@@ -238,7 +186,7 @@ class TestStop:
 
         manager.stop()
 
-        assert compose_calls(docker_cli)[-1] == ["docker", "compose", "down", "-v"]
+        assert docker_cli.compose_calls()[-1] == ["docker", "compose", "down", "-v"]
         assert list(staging_area.iterdir()) == []
 
     def test_a_second_stop_does_nothing(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
@@ -252,7 +200,7 @@ class TestStop:
         assert len(docker_cli.calls) == calls_after_first_stop
 
     def test_a_failing_compose_down_is_logged_and_the_staging_is_still_removed(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, caplog: pytest.LogCaptureFixture) -> None:
-        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "down", stderr="network in use", returncode=1)
+        docker_cli.on_compose("down", stderr="network in use", returncode=1)
         manager = DockerComposeManager()
         manager.start()
 
@@ -433,7 +381,7 @@ class TestContainersHealthy:
         assert DockerComposeManager().containers_healthy() is False
 
     def test_is_true_when_every_container_is_running_and_healthy(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
-        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(State="running", Health="healthy"))
+        docker_cli.on_compose("ps", stdout=compose_ps_line(State="running", Health="healthy"))
 
         assert started.containers_healthy() is True
 
@@ -442,12 +390,12 @@ class TestContainersHealthy:
         [("exited", "healthy"), ("running", "unhealthy"), ("running", "starting")],
     )
     def test_is_false_when_a_container_has_stopped_or_is_not_healthy(self, started: DockerComposeManager, docker_cli: FakeDockerCli, state: str, health: str) -> None:
-        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(State=state, Health=health))
+        docker_cli.on_compose("ps", stdout=compose_ps_line(State=state, Health=health))
 
         assert started.containers_healthy() is False
 
     def test_is_false_when_compose_cannot_be_asked(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
-        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", returncode=1)
+        docker_cli.on_compose("ps", returncode=1)
 
         assert started.containers_healthy() is False
 
@@ -500,7 +448,7 @@ class TestDiagnostics:
         assert "API Reachable: no" in diagnostics
 
     def test_reads_from_a_stopped_container_s_logs(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
-        docker_cli.on("docker", "compose", "-p", FakeDockerCli.ANY, "ps", stdout=compose_ps_line(Status="Exited (1) 3 seconds ago", ExitCode=1, Ports=""))
+        docker_cli.on_compose("ps", stdout=compose_ps_line(Status="Exited (1) 3 seconds ago", ExitCode=1, Ports=""))
         docker_cli.on("docker", "logs", stdout="", stderr="Traceback: boom")
 
         diagnostics = started.get_container_diagnostics()
