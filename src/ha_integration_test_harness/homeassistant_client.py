@@ -1376,13 +1376,16 @@ class HomeAssistant:
         """Put every area moved during the test back on its original floor; return the failures."""
         self._area_test_floor.clear()
         errors = []
-        for area_id, original_floor in list(self._area_original_floor.items()):
+        restored = []
+        for area_id, original_floor in self._area_original_floor.items():
             try:
                 self._update_area_floor(area_id, original_floor)
             except HomeAssistantClientError as e:
                 errors.append(str(e))
             else:
-                del self._area_original_floor[area_id]
+                restored.append(area_id)
+        for area_id in restored:
+            del self._area_original_floor[area_id]
         return errors
 
     def _ensure_labels_exist(self, label_ids: list[str]) -> None:
