@@ -184,7 +184,7 @@ If cleanup fails for some entities, all tracked entities are still removed from 
 
 ### `restore_entity_config()`
 
-Restores all entity area assignments and labels modified by the builder's `in_area()` and `with_labels()` methods to the values they had before the test.
+Restores all entity area assignments and labels modified by the builder's `in_area()` and `with_labels()` methods to the values they had before the test. It also restores the original floor (including none) of every area that `in_area(..., floor=...)` moved. Floors and areas the harness created are not deleted.
 This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
 
 If restoration fails for some entities, errors are reported collectively.
@@ -218,13 +218,18 @@ The `EntityBuilder` provides a fluent, chainable API for configuring virtual ent
 
 ### Builder Methods
 
-#### `in_area(area: str) -> Self`
+#### `in_area(area: str, floor: str | None = None) -> Self`
 
 Assigns the entity to an area. Creates the area in the area registry if it doesn't exist.
 
+With `floor` given, the harness also puts the area on that floor, creating the floor in the floor registry if it doesn't exist. With `floor` omitted, the area's current floor is left exactly as it is, so a test that depends on a floor must say so here. An entity can't be on a floor without an area.
+
 ```python
 home_assistant.given_an_entity("light.test", "off").in_area("living_room")
+home_assistant.given_an_entity("light.test", "off").in_area("landing", floor="upstairs")
 ```
+
+An area that already sits on a floor can be moved to another floor by a test. Putting the same area on two different floors within one test raises `HomeAssistantClientError`; putting it on the same floor again does nothing.
 
 #### `with_labels(labels: list[str]) -> Self`
 

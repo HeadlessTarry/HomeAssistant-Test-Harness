@@ -55,7 +55,10 @@ class HomeAssistant:
         self._entity_original_state: dict[str, dict[str, Any] | None] = {}
         self._frozen_entities: set[str] = set()
         self._known_area_ids: set[str] | None = None
+        self._known_floor_ids: set[str] | None = None
         self._known_label_ids: set[str] | None = None
+        self._area_original_floor: dict[str, str | None] = {}
+        self._area_test_floor: dict[str, str] = {}
         self._is_unresponsive: bool = False
         self._test_start_time: datetime | None = None
         self._tz: ZoneInfo | None = None
@@ -1300,6 +1303,91 @@ class HomeAssistant:
                 raise HomeAssistantClientError(f"Failed to create area '{area_id}': {create_response}")
             self._known_area_ids.add(area_id)
 
+    def _ensure_floor_exists(self, floor_id: str) -> None:
+        """Ensure a floor with the given ID exists in the floor registry, creating it if necessary.
+
+        The known floor IDs are fetched from the registry on the first call and cached on the
+        client for the session, so later calls skip the listing. New floors are added to the
+        cache after creation.
+
+        Args:
+            floor_id: The floor ID to check and, if absent, create (e.g., ``'upstairs'``).
+
+        Raises:
+            HomeAssistantClientError: If listing or creating the floor fails.
+        """
+        if self._known_floor_ids is None:
+            list_response = self._ws_send_receive({"id": 1, "type": "config/floor_registry/list"})
+            # id=1 is safe: _ws_send_receive opens a fresh connection per call, so there is no ID collision.
+            if not list_response.get("success"):
+                raise HomeAssistantClientError(f"Failed to list floor registry: {list_response}")
+            self._known_floor_ids = {entry["floor_id"] for entry in (list_response.get("result") or [])}
+        if floor_id not in self._known_floor_ids:
+            create_response = self._ws_send_receive({"id": 1, "type": "config/floor_registry/create", "name": floor_id})
+            if not create_response.get("success"):
+                raise HomeAssistantClientError(f"Failed to create floor '{floor_id}': {create_response}")
+            self._known_floor_ids.add(floor_id)
+
+    def _get_area_floor(self, area_id: str) -> str | None:
+        """Return the floor ID the area currently sits on, or ``None`` when it sits on no floor."""
+        response = self._ws_send_receive({"id": 1, "type": "config/area_registry/list"})
+        if not response.get("success"):
+            raise HomeAssistantClientError(f"Failed to list area registry: {response}")
+        for entry in response.get("result") or []:
+            if entry["area_id"] == area_id:
+                floor_id: str | None = entry.get("floor_id")
+                return floor_id
+        return None
+
+    def _update_area_floor(self, area_id: str, floor_id: str | None) -> None:
+        """Put the area on the given floor, or on no floor when ``floor_id`` is ``None``."""
+        response = self._ws_send_receive({"id": 1, "type": "config/area_registry/update", "area_id": area_id, "floor_id": floor_id})
+        if not response.get("success"):
+            raise HomeAssistantClientError(f"Failed to move area '{area_id}' to floor '{floor_id}': {response}")
+
+    def _set_area_floor(self, area_id: str, floor_id: str) -> None:
+        """Put an area on a floor for the rest of the test, creating the floor and area if missing.
+
+        The area's floor before the test is saved for ``restore_entity_config()``. Putting the
+        same area on a different floor twice in one test is a mistake and raises; putting it on
+        the same floor again does nothing.
+
+        Args:
+            area_id: The area ID to move.
+            floor_id: The floor ID to put the area on.
+
+        Raises:
+            HomeAssistantClientError: If the area was already put on a different floor in this
+                test, or the floor or area cannot be created or updated.
+        """
+        assigned = self._area_test_floor.get(area_id)
+        if assigned == floor_id:
+            return
+        if assigned is not None:
+            raise HomeAssistantClientError(f"Area '{area_id}' cannot be on two floors in one test: it was put on floor '{assigned}' and now on floor '{floor_id}'")
+        self._ensure_floor_exists(floor_id)
+        self._ensure_area_exists(area_id)
+        if area_id not in self._area_original_floor:
+            self._area_original_floor[area_id] = self._get_area_floor(area_id)
+        self._update_area_floor(area_id, floor_id)
+        self._area_test_floor[area_id] = floor_id
+
+    def _restore_area_floors(self) -> list[str]:
+        """Put every area moved during the test back on its original floor; return the failures."""
+        self._area_test_floor.clear()
+        errors = []
+        restored = []
+        for area_id, original_floor in self._area_original_floor.items():
+            try:
+                self._update_area_floor(area_id, original_floor)
+            except HomeAssistantClientError as e:
+                errors.append(str(e))
+            else:
+                restored.append(area_id)
+        for area_id in restored:
+            del self._area_original_floor[area_id]
+        return errors
+
     def _ensure_labels_exist(self, label_ids: list[str]) -> None:
         """Ensure all given label IDs exist in the label registry, creating any that are missing.
 
@@ -1424,7 +1512,7 @@ class HomeAssistant:
         self._update_entity_registry(entity_id, area=area, labels=labels)
 
     def restore_entity_config(self) -> None:
-        """Restore all entity labels and areas modified by _given_entity_has() to their original values.
+        """Restore all entity labels and areas modified by _given_entity_has(), and area floors, to their original values.
 
         This method is called automatically after each test function completes.
         It restores both labels and area for all entities modified via ``_given_entity_has()``.
@@ -1452,8 +1540,15 @@ class HomeAssistant:
         for entity_id in successfully_restored:
             del self._entity_original_config[entity_id]
 
+        floor_errors = self._restore_area_floors()
+
+        messages = []
         if errors:
-            raise HomeAssistantClientError(f"Failed to restore config for {len(errors)} entities:\n" + "\n".join(errors))
+            messages.append(f"Failed to restore config for {len(errors)} entities:\n" + "\n".join(errors))
+        if floor_errors:
+            messages.append(f"Failed to restore floor of {len(floor_errors)} areas:\n" + "\n".join(floor_errors))
+        if messages:
+            raise HomeAssistantClientError("\n".join(messages))
 
     def _freeze_entity(self, entity_id: str) -> None:
         """Freeze an entity to prevent self-updating behavior from overwriting state overrides.

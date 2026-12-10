@@ -14,6 +14,14 @@ Created programmatically per-test, destroyed after the test completes.
 Provides minimal implementation to satisfy test needs without mocking HA's entity system.
 _Avoid_: Mock entity, test entity, dynamic entity
 
+**Area**:
+A named location within the property.
+_Avoid_: Room, zone
+
+**Floor**:
+A level of the property that groups areas. An area sits on at most one floor.
+_Avoid_: Level, storey
+
 **Per-test entity**:
 A virtual entity created within a test function via `given_an_entity()`.
 Automatically destroyed after the test completes.
@@ -46,7 +54,7 @@ State set via `set_state()` on any entity (virtual or real). Automatically rolle
 _Avoid_: Synthetic state, fake state, test state
 
 **Test rollback**:
-The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values.
+The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored.
 _Avoid_: Cleanup, teardown, reset
 
 **Deploying configuration**:
