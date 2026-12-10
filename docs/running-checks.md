@@ -12,8 +12,8 @@ The script runs these steps in order:
 
 1. **Git hooks**, run by [`prek`](https://prek.j178.dev/) on every file, with `no-commit-to-branch` skipped so the checks also pass on `main`
 2. **Online link check**, which also fetches external Markdown URLs
-3. **Unit tests under coverage**, printing their coverage without a gate
-4. **Example tests under coverage**, gated at the coverage floor set in `run_checks.sh`
+3. **Unit tests under coverage**, gated at 90% coverage of `src/`, which also writes `coverage.xml` for SonarQube
+4. **Example tests**, run with plain `pytest` and no coverage
 5. **Package build** with `python -m build`
 6. **Wheel check**, which installs the built wheel and imports it
 
@@ -60,8 +60,8 @@ uv run --locked prek run <hook-id> --all-files
 | `yamllint` | YAML style, configured in `.yamllint` and run with `--strict` |
 | `ruff-check`, `ruff-format` | Python lint and format, configured under `[tool.ruff]` in `pyproject.toml` |
 | `mypy` | Strict type-checking of `src/`, `tests/` and `examples/` |
-| Unit tests with coverage | The harness's logic works against the I/O fakes. Coverage of `src/` is printed, not gated |
-| Example tests with coverage | The harness works against real Home Assistant containers, and coverage of `src/` stays at or above the floor |
+| Unit tests with coverage | The harness's logic works against the I/O fakes, and unit-test coverage of `src/` is at least 90% |
+| Example tests | The harness works against real Home Assistant containers. They add nothing to coverage |
 | Package build and wheel check | The package builds and its wheel imports |
 
 ## ⏱️ Commit time

@@ -35,4 +35,3 @@ A bare `pytest` runs the unit tests; the examples run only when named explicitly
 
 - Turning coverage back on for the examples would undo this decision; raise the unit coverage instead.
 - [0002-docker-for-isolation](0002-docker-for-isolation.md) still holds: it governs what the harness gives downstream users, not how the harness tests itself.
-- While the unit suite is being built, the examples keep their coverage gate. The switch to unit-only coverage at 90% happens once the unit suite reaches it.
