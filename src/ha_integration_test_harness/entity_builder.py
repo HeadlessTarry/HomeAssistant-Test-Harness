@@ -64,20 +64,27 @@ class EntityBuilder:
         self._apply_attributes()
         return self
 
-    def in_area(self, area: str) -> Self:
-        """Assign the entity to an area.
+    def in_area(self, area: str, floor: str | None = None) -> Self:
+        """Assign the entity to an area, optionally putting the area on a floor.
 
         Triggers rollback tracking before the first area change to ensure
-        the pre-test configuration can be restored.
+        the pre-test configuration can be restored. With ``floor`` given, the
+        area's original floor is restored after the test as well. With ``floor``
+        omitted, the area's current floor is left as it is.
 
         Args:
             area: The area ID to assign (e.g., "study", "living_room").
+            floor: The floor ID to put the area on (e.g., "upstairs"). A missing
+                floor is created. Putting one area on two different floors in the
+                same test raises ``HomeAssistantClientError``.
 
         Returns:
             Self for method chaining.
         """
         self._client._track_entity_config_for_rollback(self._entity_id)
         self._client._set_entity_area(self._entity_id, area)
+        if floor is not None:
+            self._client._set_area_floor(area, floor)
         return self
 
     def with_labels(self, labels: list[str]) -> Self:

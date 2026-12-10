@@ -36,7 +36,7 @@ home_assistant.given_an_entity("binary_sensor.study_pir", "off").with_device_cla
 The `EntityBuilder` class provides chainable methods:
 
 - `with_device_class(device_class: str)` — sets the `device_class` attribute
-- `in_area(area: str)` — assigns area
+- `in_area(area: str, floor: str | None = None)` — assigns area, and optionally puts the area on a floor
 - `with_labels(labels: list[str])` — assigns labels
 - `with_attributes(attributes: dict[str, Any])` — sets custom attributes (successive calls merge)
 
