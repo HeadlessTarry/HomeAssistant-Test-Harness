@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import websocket
 
-CommandHandler = Callable[[dict[str, Any]], dict[str, Any]]
+CommandHandler = Callable[[dict[str, Any]], Any]
 
 
 class FakeCommandError(Exception):
@@ -26,6 +26,20 @@ class FakeWebSocketServer:
     def __init__(self) -> None:
         self.commands: list[dict[str, Any]] = []
         self._handlers: dict[str, CommandHandler] = {}
+        self._connect_error: Exception | None = None
+        self._rejects_auth = False
+
+    def commands_of(self, command_type: str) -> list[dict[str, Any]]:
+        """Return the commands of ``command_type`` that Home Assistant received, in order."""
+        return [command for command in self.commands if command["type"] == command_type]
+
+    def fail_connection(self, error: Exception) -> None:
+        """Make every connection attempt raise ``error``, such as ``websocket.WebSocketTimeoutException``."""
+        self._connect_error = error
+
+    def reject_auth(self) -> None:
+        """Answer the ``auth`` message with ``auth_invalid``, as Home Assistant does for a bad token."""
+        self._rejects_auth = True
 
     def on(self, command_type: str, handler: CommandHandler) -> None:
         """Answer every command of ``command_type`` with ``handler``'s result."""
@@ -48,6 +62,11 @@ class FakeWebSocketServer:
         return {"id": message["id"], "type": "result", "success": True, "result": result}
 
 
+def reject_command(_command: dict[str, Any]) -> dict[str, Any]:
+    """A command handler that answers every command with ``success: false``."""
+    raise FakeCommandError("rejected")
+
+
 class _FakeSocket:
     def settimeout(self, timeout: float) -> None:
         pass
@@ -60,12 +79,14 @@ class _FakeConnection:
         self.sock = _FakeSocket()
 
     def connect(self, url: str, timeout: float | None = None) -> None:
+        if self._server._connect_error is not None:
+            raise self._server._connect_error
         self._outbox.append({"type": "auth_required"})
 
     def send(self, payload: str) -> None:
         message = json.loads(payload)
         if message.get("type") == "auth":
-            self._outbox.append({"type": "auth_ok"})
+            self._outbox.append({"type": "auth_invalid" if self._server._rejects_auth else "auth_ok"})
         else:
             self._outbox.append(self._server.answer(message))
 

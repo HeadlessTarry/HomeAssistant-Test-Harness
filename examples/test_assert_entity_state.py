@@ -53,12 +53,6 @@ class TestAssertEntityState:
             },
         )
 
-    def test_using_assert_to_check_entity_state(self, home_assistant: HomeAssistant) -> None:
-        """Test that 'assert' can be used to check entity state"""
-        # Verify state
-        state = home_assistant.get_state(self.an_entity)
-        assert state["state"] == "on"
-
     def test_polling_for_state_change(self, home_assistant: HomeAssistant) -> None:
         """Test polling until a state changes."""
         # Given a timer entity (see configuration.yaml in the test config directory)

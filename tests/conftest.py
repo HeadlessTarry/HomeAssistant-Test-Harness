@@ -2,7 +2,8 @@
 
 import pytest
 
-from tests.fakes import FakeDockerCli, FakeHttp, FakeWebSocketServer, compose_ps_line
+from ha_integration_test_harness import HomeAssistant
+from tests.fakes import FakeClock, FakeDockerCli, FakeHttp, FakeWebSocketServer, compose_ps_line
 
 
 @pytest.fixture
@@ -50,3 +51,17 @@ def docker_cli(fake_docker_cli: FakeDockerCli, ha_api: FakeHttp) -> FakeDockerCl
     fake_docker_cli.on_compose("down")
     fake_docker_cli.on_compose("ps", stdout=compose_ps_line())
     return fake_docker_cli
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """Let the client's polling and retry loops sleep without waiting."""
+    fake = FakeClock()
+    fake.install(monkeypatch)
+    return fake
+
+
+@pytest.fixture
+def ha_client() -> HomeAssistant:
+    """A real client for a Home Assistant that exists only as the I/O fakes."""
+    return HomeAssistant("http://ha.test:8123", "token")

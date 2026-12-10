@@ -11,7 +11,7 @@ import pytest
 
 from ha_integration_test_harness import HomeAssistant, TimeMachine, TimeMachineError
 from ha_integration_test_harness.time_machine import create_time_machine
-from tests.fakes import FakeCommandError, FakeHttp, FakeWebSocketServer
+from tests.fakes import FakeHttp, FakeWebSocketServer, reject_command
 
 
 def utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0) -> datetime:
@@ -43,15 +43,6 @@ class FakeHaClock:
     def _advance(self, msg: dict[str, Any]) -> dict[str, Any]:
         self.now += timedelta(seconds=msg["seconds"])
         return self._reply()
-
-
-def reject_command(_msg: dict[str, Any]) -> dict[str, Any]:
-    raise FakeCommandError("rejected")
-
-
-@pytest.fixture
-def ha_client() -> HomeAssistant:
-    return HomeAssistant("http://ha.test:8123", "token")
 
 
 @pytest.fixture
