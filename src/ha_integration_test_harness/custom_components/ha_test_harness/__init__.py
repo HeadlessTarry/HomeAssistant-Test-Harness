@@ -16,6 +16,8 @@ WebSocket commands exposed:
   ha_test_harness/time/set          - Set frozen time to an absolute timestamp.
   ha_test_harness/time/advance      - Advance frozen time by a relative offset.
   ha_test_harness/time/get          - Get current frozen time.
+  ha_test_harness/notify/*          - Read and reset recorded notifications, add and remove notify stubs
+                                      (see ``notifications.py``).
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ from .entity import (
     VirtualSensorEntity,
     VirtualToggleEntity,
 )
+from .notifications import async_setup_notifications
 
 DOMAIN = "ha_test_harness"
 SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover"]
@@ -102,6 +105,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_time_get)
     websocket_api.async_register_command(hass, ws_sun_override)
     websocket_api.async_register_command(hass, ws_sun_restore)
+
+    async_setup_notifications(hass)
 
     hass.services.async_register(
         "ai_task",

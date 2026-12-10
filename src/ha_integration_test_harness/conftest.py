@@ -292,6 +292,8 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
       ``set_state()`` during the test.
     - Calls ``clean_up_test_entities()`` to remove any entities created via
       ``given_an_entity()``.
+    - Calls ``clean_up_notifications()`` to discard recorded notifications, dismiss persistent
+      notifications and remove notify stubs declared via ``given_a_notify_action()``.
 
     Tests don't need to explicitly request this fixture.
 
@@ -320,4 +322,7 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
             try:
                 home_assistant.restore_entity_states()
             finally:
-                home_assistant.clean_up_test_entities()
+                try:
+                    home_assistant.clean_up_test_entities()
+                finally:
+                    home_assistant.clean_up_notifications()
