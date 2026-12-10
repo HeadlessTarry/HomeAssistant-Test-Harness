@@ -18,9 +18,17 @@ Consumers worked around this through the private `_ws_send_receive`: they read p
   - Rejected: recording inside stub handlers. That only sees stubbed targets, and misses groups and `notify.persistent_notification`.
   - Rejected: wrapping `ServiceRegistry.async_call`. It is a private monkeypatch, and the event already carries what we need.
 - **Declare notify stubs per test, not per session.** `given_a_notify_action(action)` keeps the setup next to the test that relies on it, and test rollback removes the stub. It raises when the action is not in the `notify` domain or already exists, so a real handler is never hidden.
-- **Make the public API notify only.** `get_notifications`, `assert_notification_sent`, `assert_notification_cleared` and `assert_notification_not_sent`. The buffer could hold any domain. We will widen the stubs and the API together when a test needs another domain.
+- **Make the public API notify only.** `get_notifications`, `assert_notification_sent`, `assert_notification_cleared` and `assert_notification_not_sent`. The buffer could hold any domain, but the stubs and the API cover the `notify` domain alone.
 - **Match targets literally.** A group call and the calls it passes on to its members are separate notifications. Nothing is expanded.
 - **Assertions look back over the whole test.** Positive asserts pass on any matching notification since the test began, and poll until a timeout. `assert_notification_not_sent` checks only what has been recorded when it runs. All three match a subset of the params.
+
+## 🧱 Platforms and limitations
+
+- **Platform:** the harness's Home Assistant containers only, through the `ha_test_harness` custom component. Nothing is recorded for a Home Assistant the harness did not start.
+- **Domain:** `notify` only. Actions in other domains are neither recorded nor stubbed.
+- **Storage:** the buffer lives in memory inside Home Assistant, is not capped, and is emptied by test rollback.
+- **Params:** recorded params are the raw input, so a call that fails schema validation is still recorded.
+- **Stubs:** a stub accepts every notification and returns nothing. It cannot simulate a delivery failure.
 
 ## 📌 Consequences
 

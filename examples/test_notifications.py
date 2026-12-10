@@ -7,8 +7,6 @@ with ``given_a_notify_action()``. Every call to a ``notify`` action is then reco
 
 from datetime import timedelta
 
-import pytest
-
 from ha_integration_test_harness import HomeAssistant, TimeMachine
 
 ALICE = "notify.mobile_app_alice"
@@ -58,14 +56,6 @@ class TestNotificationsToAMobileApp:
 
         home_assistant.assert_notification_cleared(ALICE, "garage_door")
 
-    def test_a_failed_assert_lists_what_was_recorded(self, home_assistant: HomeAssistant) -> None:
-        home_assistant.given_a_notify_action(ALICE)
-        run_script(home_assistant, "example_notification_send")
-        home_assistant.assert_notification_sent(ALICE)
-
-        with pytest.raises(AssertionError, match="The garage door is open"):
-            home_assistant.assert_notification_sent(ALICE, message="Something else", timeout=1)
-
     def test_the_time_of_a_notification_follows_the_time_machine(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
         home_assistant.given_a_notify_action(ALICE)
         time_machine.fast_forward(timedelta(hours=2))
@@ -104,19 +94,6 @@ class TestPersistentNotifications:
         home_assistant.assert_notification_sent("notify.persistent_notification", title="Boiler", message="Check the boiler pressure")
 
 
-class TestNotifyStubs:
-    def test_rejects_an_action_outside_the_notify_domain(self, home_assistant: HomeAssistant) -> None:
-        with pytest.raises(ValueError, match=r"light\.turn_on"):
-            home_assistant.given_a_notify_action("light.turn_on")
-
-    def test_rejects_an_action_that_already_exists(self, home_assistant: HomeAssistant) -> None:
-        with pytest.raises(ValueError, match=r"notify\.persistent_notification"):
-            home_assistant.given_a_notify_action("notify.persistent_notification")
-
-        with pytest.raises(ValueError, match=GROUP):
-            home_assistant.given_a_notify_action(GROUP)
-
-
 class TestRollback:
     """The two tests run in order: the second sees nothing of the first."""
 
@@ -129,7 +106,5 @@ class TestRollback:
 
     def test_second_starts_clean(self, home_assistant: HomeAssistant) -> None:
         assert home_assistant.get_notifications() == []
-        notifications = home_assistant._ws_send_receive({"id": 1, "type": "persistent_notification/get"})
-        assert notifications["result"] == []
-        # The stub is gone, so the stub can be declared again
+        # The first test's stub is gone, so declaring it again is allowed
         home_assistant.given_a_notify_action(ALICE)

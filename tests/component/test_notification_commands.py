@@ -151,10 +151,13 @@ class TestNotifyStubs:
         assert reply["error"]["code"] == "action_exists"
         assert "notify.persistent_notification" in reply["error"]["message"]
 
-    def test_adding_the_same_stub_twice_is_idempotent(self, component: ComponentHarness) -> None:
+    def test_rejects_a_stub_that_was_already_declared(self, component: ComponentHarness) -> None:
         add_stub(component, "notify.mobile_app_test")
 
-        assert add_stub(component, "notify.mobile_app_test")["success"] is True
+        reply = add_stub(component, "notify.mobile_app_test")
+
+        assert reply["success"] is False
+        assert reply["error"]["code"] == "action_exists"
 
     def test_removing_a_stub_makes_the_action_missing_again(self, component: ComponentHarness) -> None:
         add_stub(component, "notify.mobile_app_test")

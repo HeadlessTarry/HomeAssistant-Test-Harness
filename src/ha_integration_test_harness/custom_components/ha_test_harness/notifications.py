@@ -99,13 +99,11 @@ async def ws_notify_stub_add(hass: HomeAssistant, connection: ActiveConnection, 
         connection.send_error(msg["id"], "invalid_action", f"{action!r} is not in the notify domain; a notify stub must be named notify.<name>")
         return
 
-    stubs: set[str] = hass.data[DOMAIN]["notify_stubs"]
-    if name not in stubs:
-        if hass.services.has_service(NOTIFY_DOMAIN, name):
-            connection.send_error(msg["id"], "action_exists", f"{action} already exists in Home Assistant, so it cannot be declared as a notify stub")
-            return
-        hass.services.async_register(NOTIFY_DOMAIN, name, _handle_stub_call, schema=vol.Schema({}, extra=vol.ALLOW_EXTRA))
-        stubs.add(name)
+    if hass.services.has_service(NOTIFY_DOMAIN, name):
+        connection.send_error(msg["id"], "action_exists", f"{action} already exists in Home Assistant, so it cannot be declared as a notify stub")
+        return
+    hass.services.async_register(NOTIFY_DOMAIN, name, _handle_stub_call, schema=vol.Schema({}, extra=vol.ALLOW_EXTRA))
+    hass.data[DOMAIN]["notify_stubs"].add(name)
 
     connection.send_result(msg["id"], {"action": action})
 

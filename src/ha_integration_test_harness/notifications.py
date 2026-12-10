@@ -43,7 +43,7 @@ def tag_of(notification: dict[str, Any]) -> Any:
 def describe_query(target: str, message: str | None, title: str | None, data: dict[str, Any] | None) -> str:
     """Describe what an assert looked for, listing only the params it was given."""
     given = [f"{name}={value!r}" for name, value in (("message", message), ("title", title), ("data", data)) if value is not None]
-    return f"{target}" + (f" with {', '.join(given)}" if given else "")
+    return target + (f" with {', '.join(given)}" if given else "")
 
 
 def describe_recorded(notifications: list[dict[str, Any]]) -> str:
