@@ -22,7 +22,7 @@ class FakeRegistries:
     def install(self, fake_websocket: FakeWebSocketServer) -> None:
         fake_websocket.on("config/area_registry/list", lambda _command: [{"area_id": area, "floor_id": floor} for area, floor in self.area_floors.items()])
         fake_websocket.on("config/area_registry/create", self._create_area)
-        fake_websocket.on("config/area_registry/update", self._update_area)
+        fake_websocket.on("config/area_registry/update", self.update_area)
         fake_websocket.on("config/floor_registry/list", lambda _command: [{"floor_id": floor} for floor in self.floors])
         fake_websocket.on("config/floor_registry/create", self._create_floor)
 
@@ -30,7 +30,7 @@ class FakeRegistries:
         self.area_floors[command["name"]] = None
         return {}
 
-    def _update_area(self, command: dict[str, Any]) -> dict[str, Any]:
+    def update_area(self, command: dict[str, Any]) -> dict[str, Any]:
         self.area_floors[command["area_id"]] = command["floor_id"]
         return {}
 
@@ -219,6 +219,18 @@ class TestFloorRollback:
         with pytest.raises(HomeAssistantClientError, match="Failed to restore floor of 1 areas"):
             ha_client.restore_entity_config()
 
-        fake_websocket.on("config/area_registry/update", registries._update_area)
+        fake_websocket.on("config/area_registry/update", registries.update_area)
         ha_client.restore_entity_config()
+        assert registries.area_floors["test_hall"] == "ground"
+
+    def test_restores_the_area_floors_even_when_an_entity_could_not_be_restored(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
+        light_exists(fake_http, "light.test_entity_restore_fails")
+        registries = FakeRegistries(areas={"test_hall": "ground"}, floors=["ground"])
+        registries.install(fake_websocket)
+        ha_client.given_an_entity("light.test_entity_restore_fails", "off").in_area("test_hall", floor="test_upstairs")
+        fake_websocket.on("config/entity_registry/update", reject_command)
+
+        with pytest.raises(HomeAssistantClientError, match="Failed to restore config for 1 entities"):
+            ha_client.restore_entity_config()
+
         assert registries.area_floors["test_hall"] == "ground"

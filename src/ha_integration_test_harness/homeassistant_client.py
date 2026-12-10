@@ -1537,12 +1537,15 @@ class HomeAssistant:
         for entity_id in successfully_restored:
             del self._entity_original_config[entity_id]
 
-        if errors:
-            raise HomeAssistantClientError(f"Failed to restore config for {len(errors)} entities:\n" + "\n".join(errors))
-
         floor_errors = self._restore_area_floors()
+
+        messages = []
+        if errors:
+            messages.append(f"Failed to restore config for {len(errors)} entities:\n" + "\n".join(errors))
         if floor_errors:
-            raise HomeAssistantClientError(f"Failed to restore floor of {len(floor_errors)} areas:\n" + "\n".join(floor_errors))
+            messages.append(f"Failed to restore floor of {len(floor_errors)} areas:\n" + "\n".join(floor_errors))
+        if messages:
+            raise HomeAssistantClientError("\n".join(messages))
 
     def _freeze_entity(self, entity_id: str) -> None:
         """Freeze an entity to prevent self-updating behavior from overwriting state overrides.
