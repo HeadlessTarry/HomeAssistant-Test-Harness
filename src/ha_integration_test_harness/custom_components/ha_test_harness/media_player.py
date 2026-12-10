@@ -11,9 +11,9 @@ from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 DOMAIN = "ha_test_harness"
 
 
-async def async_setup_platform(
+async def async_setup_platform(  # NOSONAR - Home Assistant awaits platform setup entry points, so this must be async
     hass: HomeAssistant,
-    config: ConfigType,
+    config: ConfigType,  # NOSONAR - Home Assistant passes config positionally, so the parameter must stay
     async_add_entities: AddEntitiesCallback,
     discovery_info: DiscoveryInfoType | None = None,
 ) -> None:
