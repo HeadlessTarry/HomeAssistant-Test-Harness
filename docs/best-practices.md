@@ -33,7 +33,7 @@ def test_with_manual_cleanup(home_assistant):
 - **Use `given_an_entity()`**: For most test entities. Entities are registered in the entity registry
   (have a `unique_id`), appear in the HA UI, respond to service calls (`turn_on`, `turn_off`), and can be
   configured with area/label assignment via the builder pattern.
-  Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`.
+  Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`, `cover`.
 - **Use `set_state()`**: For raw state injection where registry registration is not needed — e.g. providing
   a synthetic sensor reading that an automation reads via a template. Entities created this way are not
   registered in the entity registry.

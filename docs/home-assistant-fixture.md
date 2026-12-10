@@ -147,7 +147,7 @@ integration. The entity is registered in the HA entity registry (it has a `uniqu
 and supports area/label assignment via the returned builder. The entity is tracked and automatically removed
 after the test function completes.
 
-Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`.
+Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`, `cover`.
 
 - **entity_id**: Entity ID (e.g., `"sensor.test_temp"`). The domain prefix must be one of the supported domains listed above.
 - **state**: Initial state value (e.g., `"on"`, `"off"`, `"20.5"`)
