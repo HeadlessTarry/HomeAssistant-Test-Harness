@@ -258,8 +258,10 @@ class TestNoHistoryInTheWindow:
         fake_http.on("GET", history_path("2027-01-13T12:30:00+00:00"), [])
         fake_http.on("GET", f"/api/states/{ENTITY}", {"entity_id": ENTITY, "state": "off", "attributes": {}})
 
+        window = (time(12, 30), time(13, 0))
+
         with pytest.raises(AssertionError, match="exists but does not match expectations"):
-            ha_client.assert_entity_was_in_state(ENTITY, "on", between=(time(12, 30), time(13, 0)))
+            ha_client.assert_entity_was_in_state(ENTITY, "on", between=window)
 
 
 class TestArguments:
@@ -272,8 +274,10 @@ class TestArguments:
             ha_client.assert_entity_was_in_state(ENTITY, "on")
 
     def test_rejects_a_zero_width_window(self, fake_http: FakeHttp, ha_client: HomeAssistant) -> None:
+        window = (time(12, 0), time(12, 0))
+
         with pytest.raises(ValueError, match="Zero-width time window"):
-            ha_client.assert_entity_was_in_state(ENTITY, "on", between=(time(12, 0), time(12, 0)))
+            ha_client.assert_entity_was_in_state(ENTITY, "on", between=window)
 
         assert fake_http.requests == []
 

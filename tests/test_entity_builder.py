@@ -146,32 +146,40 @@ class TestInArea:
         registry_has(fake_websocket)
         fake_websocket.on("config/area_registry/create", reject_command)
 
+        entity = ha_client.given_an_entity("light.test_bad_area", "off")
+
         with pytest.raises(HomeAssistantClientError, match="Failed to create area 'study'"):
-            ha_client.given_an_entity("light.test_bad_area", "off").in_area("study")
+            entity.in_area("study")
 
     def test_reports_an_area_registry_that_cannot_be_listed(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
         entity_is_in_ha(fake_http, "light.test_no_registry", "off")
         registry_has(fake_websocket)
         fake_websocket.on("config/area_registry/list", reject_command)
 
+        entity = ha_client.given_an_entity("light.test_no_registry", "off")
+
         with pytest.raises(HomeAssistantClientError, match="Failed to list area registry"):
-            ha_client.given_an_entity("light.test_no_registry", "off").in_area("study")
+            entity.in_area("study")
 
     def test_reports_an_entity_whose_registry_config_cannot_be_read(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
         entity_is_in_ha(fake_http, "light.test_unregistered", "off")
         registry_has(fake_websocket)
         fake_websocket.on("config/entity_registry/get", reject_command)
 
+        entity = ha_client.given_an_entity("light.test_unregistered", "off")
+
         with pytest.raises(HomeAssistantClientError, match=r"Failed to get entity registry config for light.test_unregistered"):
-            ha_client.given_an_entity("light.test_unregistered", "off").in_area("study")
+            entity.in_area("study")
 
     def test_reports_an_entity_registry_update_that_fails(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
         entity_is_in_ha(fake_http, "light.test_update_fails", "off")
         registry_has(fake_websocket, areas=["study"])
         fake_websocket.on("config/entity_registry/update", reject_command)
 
+        entity = ha_client.given_an_entity("light.test_update_fails", "off")
+
         with pytest.raises(HomeAssistantClientError, match=r"Failed to update entity registry for light.test_update_fails"):
-            ha_client.given_an_entity("light.test_update_fails", "off").in_area("study")
+            entity.in_area("study")
 
 
 class TestWithLabels:
@@ -207,16 +215,20 @@ class TestWithLabels:
         registry_has(fake_websocket)
         fake_websocket.on("config/label_registry/create", reject_command)
 
+        entity = ha_client.given_an_entity("switch.test_bad_label", "off")
+
         with pytest.raises(HomeAssistantClientError, match="Failed to create label 'presence'"):
-            ha_client.given_an_entity("switch.test_bad_label", "off").with_labels(["presence"])
+            entity.with_labels(["presence"])
 
     def test_reports_a_label_registry_that_cannot_be_listed(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
         entity_is_in_ha(fake_http, "switch.test_no_label_registry", "off")
         registry_has(fake_websocket)
         fake_websocket.on("config/label_registry/list", reject_command)
 
+        entity = ha_client.given_an_entity("switch.test_no_label_registry", "off")
+
         with pytest.raises(HomeAssistantClientError, match="Failed to list label registry"):
-            ha_client.given_an_entity("switch.test_no_label_registry", "off").with_labels(["presence"])
+            entity.with_labels(["presence"])
 
 
 class TestChaining:

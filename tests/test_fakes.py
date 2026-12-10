@@ -88,8 +88,10 @@ def test_http_error_raises_the_given_exception(fake_http: FakeHttp) -> None:
 def test_websocket_connection_failure_raises_the_given_exception(fake_websocket: FakeWebSocketServer) -> None:
     fake_websocket.fail_connection(websocket.WebSocketTimeoutException("timed out"))
 
+    connection = websocket.WebSocket()
+
     with pytest.raises(websocket.WebSocketTimeoutException, match="timed out"):
-        websocket.WebSocket().connect("ws://ha.test/api/websocket")  # type: ignore[no-untyped-call]
+        connection.connect("ws://ha.test/api/websocket")  # type: ignore[no-untyped-call]
 
 
 def test_websocket_rejected_auth_answers_auth_invalid(fake_websocket: FakeWebSocketServer) -> None:
