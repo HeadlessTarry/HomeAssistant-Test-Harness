@@ -30,21 +30,24 @@ from ha_integration_test_harness import HomeAssistant
 
 
 class TestEntitiesManagedByTests:
-    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select"]
+    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover"]
     test_entities: ClassVar[list[str]] = [f"{domain}.per_test_entity" for domain in supported_domains]
+    # A cover has no "off" state; "closed" is its resting state
+    initial_states: ClassVar[dict[str, str]] = {"cover": "closed"}
 
     @pytest.fixture(autouse=True)
     def create_test_entities(self, home_assistant: HomeAssistant) -> None:
         """Create the test entities."""
         for entity in self.test_entities:
-            home_assistant.given_an_entity(entity, state="off").with_attributes({"attr_key": "attr_val"})
+            home_assistant.given_an_entity(entity, state=self.initial_states.get(entity.split(".")[0], "off")).with_attributes({"attr_key": "attr_val"})
         # No manual cleanup needed - the fixture will handle it automatically!
 
     def test_read_state_of_created_entities(self, home_assistant: HomeAssistant) -> None:
         """Test that state of entities created via given_an_entity() can be read back."""
         # All created entities are available to read back
         for entity in self.test_entities:
-            home_assistant.assert_entity_state(entity, expected_state="off", expected_attributes={"attr_key": "attr_val"})
+            expected_state = self.initial_states.get(entity.split(".")[0], "off")
+            home_assistant.assert_entity_state(entity, expected_state=expected_state, expected_attributes={"attr_key": "attr_val"})
 
     def test_entity_creation_within_test_function(self, home_assistant: HomeAssistant) -> None:
         """Test that entities can be created via given_an_entity() during test functions."""
@@ -192,6 +195,35 @@ class TestMediaPlayerEntity:
 
         home_assistant.set_state("media_player.test_tv", "paused")
         home_assistant.assert_entity_state("media_player.test_tv", "paused")
+
+
+class TestCoverEntity:
+    def test_open_and_close_change_the_state_at_once(self, home_assistant: HomeAssistant) -> None:
+        """Test that open_cover and close_cover skip the opening and closing states."""
+        home_assistant.given_an_entity("cover.test_cover", "closed")
+        home_assistant.assert_entity_state("cover.test_cover", "closed")
+
+        home_assistant.call_action("cover", "open_cover", {"entity_id": "cover.test_cover"})
+        home_assistant.assert_entity_state("cover.test_cover", "open")
+
+        home_assistant.call_action("cover", "close_cover", {"entity_id": "cover.test_cover"})
+        home_assistant.assert_entity_state("cover.test_cover", "closed")
+
+    def test_stop_cover_leaves_the_state_unchanged(self, home_assistant: HomeAssistant) -> None:
+        """Test that stop_cover does not change a cover that is part-way through opening."""
+        home_assistant.given_an_entity("cover.test_cover", "opening")
+
+        home_assistant.call_action("cover", "stop_cover", {"entity_id": "cover.test_cover"})
+
+        home_assistant.assert_entity_state("cover.test_cover", "opening")
+
+    def test_set_state_accepts_every_standard_cover_state(self, home_assistant: HomeAssistant) -> None:
+        """Test that set_state() can put a cover into each of the four standard states."""
+        home_assistant.given_an_entity("cover.test_cover", "closed")
+
+        for state in ("open", "opening", "closing", "closed"):
+            home_assistant.set_state("cover.test_cover", state)
+            home_assistant.assert_entity_state("cover.test_cover", state)
 
 
 class TestSelectEntity:

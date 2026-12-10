@@ -264,3 +264,55 @@ class TestMediaPlayer:
         assert state.attributes["volume_level"] == 0.25
         assert state.attributes["is_volume_muted"] is True
         assert state.attributes["shuffle"] is True
+
+
+class TestCover:
+    COVER = "cover.window"
+
+    @pytest.mark.parametrize("initial", ["open", "closed", "opening", "closing"])
+    def test_create_accepts_every_standard_cover_state(self, component: ComponentHarness, initial: str) -> None:
+        create(component, self.COVER, initial)
+
+        assert state_of(component, self.COVER).state == initial
+
+    @pytest.mark.parametrize("new_state", ["open", "closed", "opening", "closing"])
+    def test_set_state_accepts_every_standard_cover_state(self, component: ComponentHarness, new_state: str) -> None:
+        create(component, self.COVER, "closed" if new_state == "open" else "open")
+
+        component.command("ha_test_harness/entity/set_state", entity_id=self.COVER, state=new_state, attributes={})
+
+        assert state_of(component, self.COVER).state == new_state
+
+    def test_open_cover_opens_at_once(self, component: ComponentHarness) -> None:
+        create(component, self.COVER, "closed")
+
+        call_service(component, "cover", "open_cover", self.COVER)
+
+        assert state_of(component, self.COVER).state == "open"
+
+    def test_close_cover_closes_at_once(self, component: ComponentHarness) -> None:
+        create(component, self.COVER, "open")
+
+        call_service(component, "cover", "close_cover", self.COVER)
+
+        assert state_of(component, self.COVER).state == "closed"
+
+    @pytest.mark.parametrize("initial", ["open", "closed", "opening", "closing"])
+    def test_stop_cover_leaves_the_state_unchanged(self, component: ComponentHarness, initial: str) -> None:
+        create(component, self.COVER, initial)
+
+        call_service(component, "cover", "stop_cover", self.COVER)
+
+        assert state_of(component, self.COVER).state == initial
+
+    def test_cover_advertises_open_close_and_stop(self, component: ComponentHarness) -> None:
+        create(component, self.COVER, "closed")
+
+        assert state_of(component, self.COVER).attributes["supported_features"] == 1 | 2 | 8  # OPEN | CLOSE | STOP
+
+    def test_attributes_passed_at_create_time_are_exposed(self, component: ComponentHarness) -> None:
+        create(component, self.COVER, "closed", note="front", device_class="window")
+
+        attributes = state_of(component, self.COVER).attributes
+        assert attributes["note"] == "front"
+        assert attributes["device_class"] == "window"

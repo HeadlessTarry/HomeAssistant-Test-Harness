@@ -15,6 +15,7 @@ DOMAIN_CASES: dict[str, tuple[str, dict[str, Any], str, dict[str, Any], tuple[st
     "light": ("off", {}, "on", {"brightness": 200, "note": "bright"}, ("brightness", 200)),
     "media_player": ("idle", {}, "playing", {"volume_level": 0.5}, ("volume_level", 0.5)),
     "select": ("a", {"options": ["a", "b"]}, "b", {"options": ["a", "b"]}, ("options", ["a", "b"])),
+    "cover": ("closed", {"device_class": "window"}, "open", {"device_class": "window", "note": "aired"}, ("note", "aired")),
 }
 
 

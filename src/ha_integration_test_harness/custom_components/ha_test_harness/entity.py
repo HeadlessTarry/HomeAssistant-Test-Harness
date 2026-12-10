@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.components.light import LightEntity
 from homeassistant.components.light.const import ColorMode, LightEntityFeature
 from homeassistant.components.media_player import MediaPlayerEntity
@@ -618,4 +619,77 @@ class VirtualSelectEntity(SelectEntity):
             self._virtual_attributes = dict(attributes)
         if state not in self._options:
             self._options.append(state)
+        self.async_write_ha_state()
+
+
+class VirtualCoverEntity(CoverEntity):
+    """A virtual cover with programmatically controlled state.
+
+    Any of the standard cover states ('open', 'closed', 'opening', 'closing') can be set
+    directly. open_cover and close_cover change the state at once, without passing through
+    'opening' or 'closing'; stop_cover leaves the state as it is. Position and tilt are not
+    supported.
+    """
+
+    _attr_should_poll = False
+    _attr_supported_features = CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+
+    def __init__(self, unique_id: str, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        """Initialise the virtual cover entity.
+
+        Args:
+            unique_id: Unique ID for the entity registry entry.
+            entity_id: Desired entity ID (e.g. 'cover.bedroom_window').
+            state: Initial state string ('open', 'closed', 'opening' or 'closing').
+            attributes: Initial extra attributes.
+        """
+        self._attr_unique_id = unique_id
+        self._attr_suggested_object_id = entity_id.split(".", 1)[1]
+        self._attr_name = entity_id.split(".", 1)[1]
+        self._virtual_state = state.lower()
+        self._virtual_attributes: dict[str, Any] = dict(attributes)
+
+    @property
+    def is_closed(self) -> bool | None:
+        """Return True if the cover is closed."""
+        return self._virtual_state == "closed"
+
+    @property
+    def is_opening(self) -> bool | None:
+        """Return True if the cover is opening."""
+        return self._virtual_state == "opening"
+
+    @property
+    def is_closing(self) -> bool | None:
+        """Return True if the cover is closing."""
+        return self._virtual_state == "closing"
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Return extra state attributes."""
+        return self._virtual_attributes
+
+    async def async_open_cover(self, **kwargs: Any) -> None:
+        """Open the cover at once."""
+        self._virtual_state = "open"
+        self.async_write_ha_state()
+
+    async def async_close_cover(self, **kwargs: Any) -> None:
+        """Close the cover at once."""
+        self._virtual_state = "closed"
+        self.async_write_ha_state()
+
+    async def async_stop_cover(self, **kwargs: Any) -> None:
+        """Stop the cover, leaving the state as it is."""
+
+    def set_virtual_state(self, state: str, attributes: dict[str, Any] | None = None) -> None:
+        """Update the entity state and optionally attributes, then push to HA.
+
+        Args:
+            state: New state string ('open', 'closed', 'opening' or 'closing').
+            attributes: If provided, replaces all extra attributes.
+        """
+        self._virtual_state = state.lower()
+        if attributes is not None:
+            self._virtual_attributes = dict(attributes)
         self.async_write_ha_state()
