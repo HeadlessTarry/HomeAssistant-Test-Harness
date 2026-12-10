@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.core import State
 from homeassistant.exceptions import ServiceValidationError
 
@@ -266,16 +267,19 @@ class TestMediaPlayer:
         assert state.attributes["shuffle"] is True
 
 
+COVER_STATES = ["open", "closed", "opening", "closing"]
+
+
 class TestCover:
     COVER = "cover.window"
 
-    @pytest.mark.parametrize("initial", ["open", "closed", "opening", "closing"])
+    @pytest.mark.parametrize("initial", COVER_STATES)
     def test_create_accepts_every_standard_cover_state(self, component: ComponentHarness, initial: str) -> None:
         create(component, self.COVER, initial)
 
         assert state_of(component, self.COVER).state == initial
 
-    @pytest.mark.parametrize("new_state", ["open", "closed", "opening", "closing"])
+    @pytest.mark.parametrize("new_state", COVER_STATES)
     def test_set_state_accepts_every_standard_cover_state(self, component: ComponentHarness, new_state: str) -> None:
         create(component, self.COVER, "closed" if new_state == "open" else "open")
 
@@ -297,7 +301,7 @@ class TestCover:
 
         assert state_of(component, self.COVER).state == "closed"
 
-    @pytest.mark.parametrize("initial", ["open", "closed", "opening", "closing"])
+    @pytest.mark.parametrize("initial", COVER_STATES)
     def test_stop_cover_leaves_the_state_unchanged(self, component: ComponentHarness, initial: str) -> None:
         create(component, self.COVER, initial)
 
@@ -308,7 +312,7 @@ class TestCover:
     def test_cover_advertises_open_close_and_stop(self, component: ComponentHarness) -> None:
         create(component, self.COVER, "closed")
 
-        assert state_of(component, self.COVER).attributes["supported_features"] == 1 | 2 | 8  # OPEN | CLOSE | STOP
+        assert state_of(component, self.COVER).attributes["supported_features"] == CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
 
     def test_attributes_passed_at_create_time_are_exposed(self, component: ComponentHarness) -> None:
         create(component, self.COVER, "closed", note="front", device_class="window")

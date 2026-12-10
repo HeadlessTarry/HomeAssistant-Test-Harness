@@ -20,6 +20,8 @@ Add `cover` to `SUPPORTED_DOMAINS`, following the pattern of [ADR 0003](0003-med
 
 ## ⚠️ Consequences
 
+Platform scope: the `cover` domain in the harness's Home Assistant container, through the bundled `ha_test_harness` custom integration. Other domains are unchanged.
+
 Known limitations:
 
 - No simulated movement over time: a cover never moves from `opening` to `open` or from `closing` to `closed` on its own. A test that needs the intermediate state sets it explicitly.

@@ -35,19 +35,23 @@ class TestEntitiesManagedByTests:
     # A cover has no "off" state; "closed" is its resting state
     initial_states: ClassVar[dict[str, str]] = {"cover": "closed"}
 
+    @classmethod
+    def initial_state(cls, entity_id: str) -> str:
+        """Return the state a test entity starts in: "off" unless its domain has no "off" state."""
+        return cls.initial_states.get(entity_id.split(".")[0], "off")
+
     @pytest.fixture(autouse=True)
     def create_test_entities(self, home_assistant: HomeAssistant) -> None:
         """Create the test entities."""
         for entity in self.test_entities:
-            home_assistant.given_an_entity(entity, state=self.initial_states.get(entity.split(".")[0], "off")).with_attributes({"attr_key": "attr_val"})
+            home_assistant.given_an_entity(entity, state=self.initial_state(entity)).with_attributes({"attr_key": "attr_val"})
         # No manual cleanup needed - the fixture will handle it automatically!
 
     def test_read_state_of_created_entities(self, home_assistant: HomeAssistant) -> None:
         """Test that state of entities created via given_an_entity() can be read back."""
         # All created entities are available to read back
         for entity in self.test_entities:
-            expected_state = self.initial_states.get(entity.split(".")[0], "off")
-            home_assistant.assert_entity_state(entity, expected_state=expected_state, expected_attributes={"attr_key": "attr_val"})
+            home_assistant.assert_entity_state(entity, expected_state=self.initial_state(entity), expected_attributes={"attr_key": "attr_val"})
 
     def test_entity_creation_within_test_function(self, home_assistant: HomeAssistant) -> None:
         """Test that entities can be created via given_an_entity() during test functions."""
