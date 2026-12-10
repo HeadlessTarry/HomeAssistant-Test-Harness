@@ -1804,7 +1804,7 @@ class HomeAssistant:
             HomeAssistantClientError: If the reset or a stub removal fails.
         """
         errors = []
-        for action in list(self._notify_stubs):
+        for action in sorted(self._notify_stubs):  # a copy: the loop removes from the set
             try:
                 response = self._ws_send_receive({"id": 1, "type": "ha_test_harness/notify/stub_remove", "action": action})
                 self._ws_extract_result(response, f"remove notify stub {action}")
