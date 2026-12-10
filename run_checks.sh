@@ -13,23 +13,20 @@ echo ""
 echo "🧪 Running unit tests with coverage..."
 # The harness is a pytest plugin, so measure with `coverage run -m pytest`: `pytest --cov`
 # starts measuring after the plugin is imported and would miss its import-time lines.
-# Unit coverage is printed without a gate; the example run below holds the gate (ADR 0013).
+# Unit coverage alone holds the gate, at the Baseline's 90% (ADR 0013); the examples contribute none.
+COVERAGE_FLOOR=90
 uv run --locked coverage run -m pytest tests/
-uv run --locked coverage report
+uv run --locked coverage report --fail-under="$COVERAGE_FLOOR"
+uv run --locked coverage xml
 
 echo ""
-echo "🧪 Running example tests with coverage..."
+echo "🧪 Running example tests..."
 if [[ ! -f .env ]]; then
     echo "❌ .env not found. Example tests require a configured environment."
     echo "   Please run ./setup_dev_env.sh to generate .env before running run_checks.sh."
     exit 1
 fi
-# The floor is the coverage the examples alone measure (64%), now that Docker-manager, plugin, client and entity-builder edge cases are unit-tested (ADR 0013);
-# it was 74% when the gate was added. The gate moves to unit-test coverage at 90% once the unit suite reaches it.
-COVERAGE_FLOOR=64
-uv run --locked --env-file .env coverage run -m pytest examples/
-uv run --locked coverage report --fail-under="$COVERAGE_FLOOR"
-uv run --locked coverage xml
+uv run --locked --env-file .env pytest examples/
 
 echo ""
 echo "📦 Building package distribution..."
