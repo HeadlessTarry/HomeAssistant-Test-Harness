@@ -11,7 +11,7 @@ across all tests in the session and cannot be reset to real time or an earlier p
 
 ```python
 time_machine.fast_forward(delta: timedelta) -> None
-time_machine.jump_to_next(month=None, day=None, day_of_month=None, hour=None, minute=None, second=None) -> None
+time_machine.jump_to_next(*, month=None, day=None, day_of_month=None, time=None, hour=None, minute=None, second=None) -> None
 time_machine.advance_to_preset(preset: str, offset: Optional[timedelta] = None) -> None
 ```
 
@@ -68,20 +68,20 @@ time_machine.fast_forward(timedelta(seconds=30))
 - `ValueError`: If delta is negative (time can only move forward)
 - `TimeMachineError`: If time manipulation fails
 
-### `jump_to_next(month=None, day=None, day_of_month=None, hour=None, minute=None, second=None)`
+### `jump_to_next(*, month=None, day=None, day_of_month=None, time=None, hour=None, minute=None, second=None)`
 
 Jumps to the next occurrence of specified calendar constraints. Constraints are applied in a specific order:
 
 1. **Month**: Advance to next occurrence of specified month
 2. **Day of month**: Set the day of the month (may advance to next month if needed)
 3. **Weekday**: Advance to next occurrence of specified weekday
-4. **Time**: Set hour/minute/second (preserving unspecified components)
+4. **Time**: Set `time`, or hour/minute/second (preserving unspecified components)
 
-All parameters are optional. Unspecified time components (hour/minute/second) preserve their values from the current fake time.
+All parameters are optional and keyword-only: `jump_to_next("Feb")` raises `TypeError`. Unspecified time components (hour/minute/second) preserve their values from the current fake time, unless `time` is given.
 
 **Timezone and DST behaviour:**
 
-When the `time_machine` fixture is used through the harness, `hour`/`minute`/`second` are
+When the `time_machine` fixture is used through the harness, `time` and `hour`/`minute`/`second` are
 automatically interpreted as **local wall-clock time** in the timezone configured in Home Assistant
 (e.g. `Europe/London`). This means callers always reason in the same timezone as their automations,
 regardless of whether DST is currently active — the harness converts local time to UTC internally.
@@ -104,6 +104,7 @@ occurs in between.
 - **month**: Month name ("Jan"/"January") or 3-char abbreviation (case-insensitive)
 - **day**: Weekday name ("Mon"/"Monday") or 3-char abbreviation (case-insensitive)
 - **day_of_month**: Day of the month (1-31). Applied after month, before weekday
+- **time**: Time of day as a `datetime.time`, in local timezone, in place of `hour`/`minute`/`second`. It sets all three, so the seconds always reset to 0 unless the `time` carries them: `time(1, 23)` means 01:23:00, and `jump_to_next(time=time(1, 23))` behaves exactly like `jump_to_next(hour=1, minute=23, second=0)`. Fake time has whole-second resolution, so microseconds are dropped. Raises `ValueError` when combined with `hour`, `minute` or `second`, or when it has a `tzinfo`
 - **hour**: Hour of day (0-23), in local timezone. Preserves current hour if omitted
 - **minute**: Minute (0-59), in local timezone. Preserves current minute if omitted
 - **second**: Second (0-59), in local timezone. Preserves current second if omitted
@@ -123,6 +124,9 @@ time_machine.jump_to_next(day_of_month=1)
 # Complex: From Jan 31 14:30:00, jump to next Monday in February at 10:00:00
 # Result: Feb 3 10:00:00 (1st of Feb is Sat, next Mon is 3rd, time set to 10:00)
 time_machine.jump_to_next(month="Feb", day="Monday", hour=10)
+
+# Jump to the next 01:23:00 local time (needs: from datetime import time)
+time_machine.jump_to_next(time=time(1, 23))
 ```
 
 **Constraint Resolution Order Example:**

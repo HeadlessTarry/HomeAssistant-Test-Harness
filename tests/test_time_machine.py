@@ -4,7 +4,7 @@ This module is the reference pattern for unit tests: the harness's own classes r
 real, and only the HTTP and WebSocket boundaries are faked.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -202,6 +202,86 @@ class TestJumpToNext:
         machine.jump_to_next(minute=30)
 
         assert clock.now == utc(2027, 1, 13, 15, 30)
+
+
+class TestJumpToNextTime:
+    @pytest.mark.parametrize(
+        ("start", "other_constraints"),
+        [
+            pytest.param(utc(2027, 1, 13, 12, 0, 45), {}, id="later-today-from-a-non-zero-second"),
+            pytest.param(utc(2027, 1, 13, 12, 0, 45), {"day": "Friday"}, id="weekday"),
+            pytest.param(utc(2027, 1, 13, 12, 0, 45), {"month": "Feb"}, id="month"),
+            pytest.param(utc(2027, 1, 13, 12, 0, 45), {"day_of_month": 20}, id="day-of-month"),
+            pytest.param(utc(2027, 10, 31, 0, 45, 15), {}, id="fall-back-day"),
+        ],
+    )
+    def test_lands_where_hour_minute_and_zero_seconds_land(self, machine: TimeMachine, clock: FakeHaClock, start: datetime, other_constraints: dict[str, Any]) -> None:
+        clock.now = start
+        machine.jump_to_next(hour=1, minute=23, second=0, **other_constraints)
+        expected = clock.now
+
+        clock.now = start
+        machine.jump_to_next(time=time(1, 23), **other_constraints)
+
+        assert clock.now == expected
+
+    def test_without_a_timezone_lands_where_hour_minute_and_zero_seconds_land(self, fake_http: FakeHttp, ha_client: HomeAssistant, clock: FakeHaClock) -> None:
+        fake_http.on("GET", "/api/config", {})
+        time_machine = create_time_machine(ha_client)
+        clock.now = utc(2027, 1, 13, 12, 0, 45)
+
+        time_machine.jump_to_next(time=time(18, 5))
+
+        assert clock.now == utc(2027, 1, 13, 18, 5, 0)
+
+    def test_carries_the_seconds_into_the_result(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        machine.jump_to_next(time=time(15, 30, 20))
+
+        assert clock.now == utc(2027, 1, 13, 15, 30, 20)
+
+    def test_resets_the_seconds_when_the_time_has_none(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        clock.now = utc(2027, 1, 13, 12, 0, 45)
+
+        machine.jump_to_next(time=time(15, 30))
+
+        assert clock.now == utc(2027, 1, 13, 15, 30, 0)
+
+    def test_drops_microseconds(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        machine.jump_to_next(time=time(15, 30, 20, 999_999))
+
+        assert clock.now == utc(2027, 1, 13, 15, 30, 20)
+
+    def test_rejects_a_time_skipped_by_the_spring_forward(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        clock.now = utc(2027, 3, 28, 0, 0)
+
+        with pytest.raises(ValueError, match="01:30:00 does not exist on 2027-03-28 in timezone Europe/London"):
+            machine.jump_to_next(time=time(1, 30))
+
+    def test_picks_the_next_occurrence_of_a_time_repeated_by_the_fall_back(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        clock.now = utc(2027, 10, 31, 0, 45)
+
+        machine.jump_to_next(time=time(1, 30))
+
+        assert clock.now == utc(2027, 10, 31, 1, 30)
+
+    @pytest.mark.parametrize("clashing", ["hour", "minute", "second"])
+    def test_rejects_a_time_given_with_hour_minute_or_second(self, machine: TimeMachine, clock: FakeHaClock, clashing: str) -> None:
+        with pytest.raises(ValueError, match=rf"time.*{clashing}"):
+            machine.jump_to_next(time=time(1, 23), **{clashing: 1})
+
+        assert clock.now == utc(2027, 1, 13, 12)
+
+    def test_rejects_a_time_with_a_timezone(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        with pytest.raises(ValueError, match="tzinfo"):
+            machine.jump_to_next(time=time(1, 23, tzinfo=UTC))
+
+        assert clock.now == utc(2027, 1, 13, 12)
+
+    def test_takes_every_argument_by_keyword(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+        with pytest.raises(TypeError):
+            machine.jump_to_next("Feb")  # ty: ignore[too-many-positional-arguments]
+
+        assert clock.now == utc(2027, 1, 13, 12)
 
 
 class TestGetCurrentLocalTime:

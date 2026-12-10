@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from datetime import time as dt_time
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -289,9 +290,11 @@ class TimeMachine:
 
     def jump_to_next(
         self,
+        *,
         month: str | None = None,
         day: str | None = None,
         day_of_month: int | None = None,
+        time: dt_time | None = None,
         hour: int | None = None,
         minute: int | None = None,
         second: int | None = None,
@@ -306,13 +309,20 @@ class TimeMachine:
         3. Weekday: Advance to the next occurrence of the specified weekday
         4. Time: Set hour/minute/second (preserving unspecified components)
 
-        All parameters are optional. Unspecified time components (hour/minute/second)
-        preserve their values from the current fake time.
+        All parameters are optional and keyword-only. Unspecified time components
+        (hour/minute/second) preserve their values from the current fake time, unless ``time``
+        is given.
 
         Args:
             month: Month name ("Jan"/"January") or 3-char abbreviation (case-insensitive).
             day: Weekday name ("Mon"/"Monday") or 3-char abbreviation (case-insensitive).
             day_of_month: Day of the month (1-31). Applied after month, before weekday.
+            time: Time of day as a naive ``datetime.time``, in place of ``hour``/``minute``/``second``.
+                It sets all three: ``time(1, 23)`` means 01:23:00, not 01:23 at the current fake
+                second. ``jump_to_next(time=time(1, 23))`` behaves exactly like
+                ``jump_to_next(hour=1, minute=23, second=0)``. Fake time has whole-second
+                resolution, so microseconds are dropped. Cannot be combined with ``hour``,
+                ``minute`` or ``second``, and must not carry a ``tzinfo``.
             hour: Hour of day (0-23). Preserves current hour if omitted.
             minute: Minute (0-59). Preserves current minute if omitted.
             second: Second (0-59). Preserves current second if omitted.
@@ -358,10 +368,20 @@ class TimeMachine:
           requested local time.
 
         Raises:
-            ValueError: If month/day names are invalid, numeric values are out of range, or the
-                requested hour does not exist in the configured timezone on the target date.
+            ValueError: If month/day names are invalid, numeric values are out of range, the
+                requested hour does not exist in the configured timezone on the target date,
+                ``time`` is combined with ``hour``/``minute``/``second``, or ``time`` has a ``tzinfo``.
+            TypeError: If any argument is passed by position.
             TimeMachineError: If time manipulation fails.
         """
+        if time is not None:
+            clashing = [name for name, value in (("hour", hour), ("minute", minute), ("second", second)) if value is not None]
+            if clashing:
+                raise ValueError(f"Cannot combine 'time' with {', '.join(repr(name) for name in clashing)}: 'time' already sets the hour, minute and second.")
+            if time.tzinfo is not None:
+                raise ValueError(f"'time' must not have a tzinfo (got {time.tzinfo!r}): the time of day is always local to the timezone configured in the harness.")
+            hour, minute, second = time.hour, time.minute, time.second
+
         current_time = self._get_current_time()
         target_dt = current_time
 
