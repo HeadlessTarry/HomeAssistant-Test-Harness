@@ -1,8 +1,7 @@
 """The sun/override and sun/restore commands."""
 
-from typing import Any
-
 import pytest
+from homeassistant.core import State
 from homeassistant.setup import async_setup_component
 
 from .conftest import ComponentHarness
@@ -16,7 +15,7 @@ def sun_component(component: ComponentHarness) -> ComponentHarness:
     return component
 
 
-def sun_state(component: ComponentHarness) -> Any:
+def sun_state(component: ComponentHarness) -> State:
     state = component.hass.states.get("sun.sun")
     assert state is not None
     return state
