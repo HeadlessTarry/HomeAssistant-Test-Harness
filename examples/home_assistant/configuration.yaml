@@ -35,6 +35,54 @@ input_button:
   clock_coherence_delay_trigger:
     name: "Clock coherence delay trigger"
 
+# A notify group whose members are mobile app devices that do not exist in the test environment.
+# Used by test_notifications.py.
+notify:
+  - platform: group
+    name: example_household
+    services:
+      - action: mobile_app_alice
+      - action: mobile_app_bob
+
+# Scripts that send notifications. Used by test_notifications.py.
+script:
+  example_notification_send:
+    alias: "Example - Send notification"
+    sequence:
+      - action: notify.mobile_app_alice
+        data:
+          title: "Garage"
+          message: "The garage door is open"
+          data:
+            tag: garage_door
+            actions:
+              - action: CLOSE_GARAGE
+                title: "Close it"
+
+  example_notification_clear:
+    alias: "Example - Clear notification"
+    sequence:
+      - action: notify.mobile_app_alice
+        data:
+          message: clear_notification
+          data:
+            tag: garage_door
+
+  example_notification_group:
+    alias: "Example - Notify the household"
+    sequence:
+      - action: notify.example_household
+        data:
+          message: "Dinner is ready"
+
+  example_notification_persistent:
+    alias: "Example - Persistent notification"
+    sequence:
+      - action: notify.persistent_notification
+        data:
+          title: "Boiler"
+          message: "Check the boiler pressure"
+
 automation:
   # Turns on all lights labelled 'test_label_target' when the label automation
   # trigger button is pressed. Used by label-management example tests.

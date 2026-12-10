@@ -12,7 +12,7 @@ All fixtures are **session-scoped**:
 
 ## Fixture Documentation
 
-- **[Home Assistant Fixture](home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, area/label assignment
+- **[Home Assistant Fixture](home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, notifications, area/label assignment
 - **[Time Machine Fixture](time-machine-fixture.md)** — When testing time-based automations: forward-only constraint, DST handling, session-scoped persistence, sunrise/sunset presets
 
 ## `docker` (session scope)

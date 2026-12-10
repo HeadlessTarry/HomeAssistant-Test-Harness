@@ -16,6 +16,12 @@ home_assistant.given_an_entity(entity_id: str, state: str) -> EntityBuilder
 home_assistant.clean_up_test_entities() -> None
 home_assistant.restore_entity_config() -> None
 home_assistant.call_action(domain: str, action: str, data: dict = None) -> None
+home_assistant.given_a_notify_action(action: str) -> None
+home_assistant.get_notifications(target: str | None = None, tag: str | None = None) -> list[dict]
+home_assistant.assert_notification_sent(target: str, message: str | None = None, title: str | None = None, data: dict | None = None, timeout: int = 5) -> None
+home_assistant.assert_notification_cleared(target: str, tag: str, timeout: int = 5) -> None
+home_assistant.assert_notification_not_sent(target: str, message: str | None = None, title: str | None = None, data: dict | None = None) -> None
+home_assistant.clean_up_notifications() -> None
 ```
 
 ## Usage
@@ -211,6 +217,68 @@ def test_turn_on_light_via_action(home_assistant):
 
     home_assistant.assert_entity_state("light.living_room", "on", timeout=5)
 ```
+
+## Notifications
+
+The harness records every call to an action in the `notify` domain during a test, so you can assert what an automation or script sent ([ADR 0015](adr/0015-recording-notifications.md)).
+A recorded notification is a dict with `action` (the notification target, e.g. `notify.the_grown_ups`), `message`, `title`, `data` (the params exactly as the caller passed them) and `time`.
+
+Recording covers every `notify` action: groups, notify stubs, `notify.persistent_notification`, `notify.send_message` and notification clears (`message: clear_notification`).
+Targets match literally. A call to a notify group and each call the group passes on to its members are separate notifications, so with stubs for both members one send to
+`notify.the_grown_ups` records three notifications. Filter by `target` when you count.
+
+> **Warning:** Home Assistant drops a notify group's missing members silently, with no error. A group member that does not exist in the test environment (such as
+> `notify.mobile_app_<device>`) is skipped, and the test sees nothing wrong. Declare a stub for every group member the test cares about.
+> A direct call to a missing `notify` action with no stub still fails with `ServiceNotFound`.
+
+### `given_a_notify_action(action)`
+
+Declares a notify stub for the current test: `action` is registered so that calls to it succeed and are recorded. Test rollback removes it.
+
+- **action**: The full action name, e.g. `"notify.mobile_app_pixel_7"`.
+
+Raises `ValueError`, naming the action, when `action` is not in the `notify` domain or already exists in Home Assistant (for example `notify.persistent_notification` or a configured group).
+
+### `get_notifications(target=None, tag=None)`
+
+Returns the notifications recorded since the test began, in call order, as a list of dicts (`action`, `message`, `title`, `data`, `time`).
+`time` is a `datetime` from Home Assistant's clock, so it follows the time machine. Pass `target` to keep one notification target, and `tag` to keep notifications whose `data.tag` matches.
+
+### `assert_notification_sent(target, message=None, title=None, data=None, timeout=5)`
+
+Passes when any notification recorded since the test began matches. It polls every second until `timeout`, like `assert_entity_state()`.
+Only the params you pass are checked. `data` is compared as a recursive dict subset; lists inside it are compared exactly.
+
+### `assert_notification_cleared(target, tag, timeout=5)`
+
+Same semantics, matching a notification clear: `message == "clear_notification"` and `data.tag == tag`.
+
+### `assert_notification_not_sent(target, message=None, title=None, data=None)`
+
+Fails if any notification recorded so far matches. It does not poll, so it checks what has been recorded at the moment it runs.
+
+When any of these asserts fails, the `AssertionError` lists every notification recorded in the test.
+
+**Example:**
+
+```python
+def test_garage_door_alert(home_assistant):
+    home_assistant.given_a_notify_action("notify.mobile_app_alice")
+
+    home_assistant.call_action("script", "send_garage_alert")
+
+    home_assistant.assert_notification_sent(
+        "notify.mobile_app_alice",
+        title="Garage",
+        data={"tag": "garage_door", "actions": [{"action": "CLOSE_GARAGE", "title": "Close it"}]},
+    )
+    assert len(home_assistant.get_notifications(tag="garage_door")) == 1
+```
+
+### `clean_up_notifications()`
+
+Discards the recorded notifications, dismisses persistent notifications and removes notify stubs declared with `given_a_notify_action()`.
+This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
 
 ## EntityBuilder
 

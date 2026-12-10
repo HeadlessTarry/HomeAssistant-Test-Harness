@@ -54,8 +54,34 @@ State set via `set_state()` on any entity (virtual or real). Automatically rolle
 _Avoid_: Synthetic state, fake state, test state
 
 **Test rollback**:
-The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored.
+The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed.
 _Avoid_: Cleanup, teardown, reset
+
+**Notification**:
+A call that the configuration under test makes to an action in the `notify` domain during a test, as the test harness records it: its notification target, message, title and data, in the order the calls were made.
+Includes notification clears.
+_Avoid_: Notify call, alert, message
+
+**Notification target**:
+The full name of the `notify` action a notification is sent to, such as `notify.the_grown_ups` or `notify.mobile_app_pixel_7`.
+A notification sent to a notify group, and each notification the group passes on to its members, are separate notifications with separate targets.
+_Avoid_: Recipient, device
+
+**Notification clear**:
+A notification whose message is the `clear_notification` command.
+It removes the earlier notification with the same tag from the device.
+_Avoid_: Dismissal, deleting a notification
+
+**Persistent notification**:
+A notification that Home Assistant stores and shows in its own UI.
+A notification sent to `notify.persistent_notification` creates one.
+Not the same as a notification: a notification is the call, and a persistent notification is one possible result of it.
+_Avoid_: Notification (when the stored notification is meant)
+
+**Notify stub**:
+A stand-in `notify` action declared within a test, for a notification target that does not exist in the test environment, such as a mobile app device.
+It accepts every notification sent to it.
+_Avoid_: Mock notify service, fake device
 
 **Deploying configuration**:
 Copying HA config files (automations, templates, scripts, session-scoped entity definitions) into the Docker instance during startup, so HA reads them on initialization.

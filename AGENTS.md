@@ -29,7 +29,7 @@ See **[docs/running-checks.md](docs/running-checks.md)** — When running checks
 - **[docs/persistent-entities.md](docs/persistent-entities.md)** — When you need entities available across multiple tests: YAML configuration, startup behavior, comparison with per-test entities
 - **[docs/best-practices.md](docs/best-practices.md)** — When optimizing test patterns: cleanup strategies, factory fixtures, area/label testing
 - **[docs/fixtures.md](docs/fixtures.md)** — When understanding available fixtures: docker, home_assistant, time_machine
-- **[docs/home-assistant-fixture.md](docs/home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, area/label assignment
+- **[docs/home-assistant-fixture.md](docs/home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, notifications, area/label assignment
 - **[docs/time-machine-fixture.md](docs/time-machine-fixture.md)** — When testing time-based automations: forward-only constraint, DST handling, session-scoped persistence, sunrise/sunset presets
 - **[docs/troubleshooting.md](docs/troubleshooting.md)** — When encountering issues: common errors, debugging tips
 - **[docs/development_environment.md](docs/development_environment.md)** — When setting up or troubleshooting the development environment

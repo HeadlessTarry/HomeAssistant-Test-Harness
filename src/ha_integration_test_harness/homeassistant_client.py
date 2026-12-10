@@ -16,6 +16,7 @@ import websocket
 
 from .entity_builder import EntityBuilder
 from .exceptions import HomeAssistantClientError, HomeAssistantTimeoutError
+from .notifications import CLEAR_MESSAGE, describe_query, describe_recorded, matches, tag_of
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,7 @@ class HomeAssistant:
         self._entity_original_config: dict[str, dict[str, Any]] = {}
         self._entity_original_state: dict[str, dict[str, Any] | None] = {}
         self._frozen_entities: set[str] = set()
+        self._notify_stubs: set[str] = set()
         self._known_area_ids: set[str] | None = None
         self._known_floor_ids: set[str] | None = None
         self._known_label_ids: set[str] | None = None
@@ -1677,6 +1679,144 @@ class HomeAssistant:
         # Raise if there were any errors
         if errors:
             raise HomeAssistantClientError(f"Failed to clean up {len(errors)} test entities:\n" + "\n".join(errors))
+
+    def given_a_notify_action(self, action: str) -> None:
+        """Declare a notify stub for the current test, so notifications to ``action`` succeed and are recorded.
+
+        Use it for a notification target that does not exist in the test environment, such as
+        ``notify.mobile_app_<device>``. Test rollback removes the stub.
+
+        A call to a missing notify action with no stub fails with ``ServiceNotFound``, and a notify group
+        silently drops a missing member. Declare a stub for every group member the test cares about.
+
+        Args:
+            action: The full action name, e.g. ``"notify.mobile_app_pixel_7"``.
+
+        Raises:
+            ValueError: If ``action`` is not in the ``notify`` domain, or already exists in Home Assistant.
+            HomeAssistantClientError: If the WebSocket connection fails.
+        """
+        domain, _, name = action.partition(".")
+        if domain != "notify" or not name:
+            raise ValueError(f"{action!r} is not a notify action; a notify stub must be named notify.<name>")
+        response = self._ws_send_receive({"id": 1, "type": "ha_test_harness/notify/stub_add", "action": action})
+        if not response.get("success"):
+            raise ValueError(f"Cannot declare {action} as a notify stub: {response.get('error', {}).get('message', response)}")
+        self._notify_stubs.add(action)
+
+    def get_notifications(self, target: str | None = None, tag: str | None = None) -> list[dict[str, Any]]:
+        """Return the notifications recorded since the test began, in call order.
+
+        Every call to an action in the ``notify`` domain is recorded: groups, notify stubs,
+        ``notify.persistent_notification`` and notification clears included. A call to a group and each
+        call it passes on to its members are separate notifications.
+
+        Args:
+            target: Only return notifications sent to this full action name (e.g. ``"notify.the_grown_ups"``).
+            tag: Only return notifications whose ``data.tag`` equals this.
+
+        Returns:
+            A list of dicts with ``action``, ``message``, ``title``, ``data`` (the params as the caller
+            passed them) and ``time`` (a ``datetime`` from Home Assistant's clock, so it follows the time machine).
+
+        Raises:
+            HomeAssistantClientError: If the WebSocket command fails.
+        """
+        response = self._ws_send_receive({"id": 1, "type": "ha_test_harness/notify/get"})
+        recorded = self._ws_extract_result(response, "get notifications")["notifications"]
+        notifications = [{**notification, "time": datetime.fromisoformat(notification["time"])} for notification in recorded]
+        return [n for n in notifications if (target is None or n["action"] == target) and (tag is None or tag_of(n) == tag)]
+
+    def assert_notification_sent(
+        self,
+        target: str,
+        message: str | None = None,
+        title: str | None = None,
+        data: dict[str, Any] | None = None,
+        timeout: int = 5,
+    ) -> None:
+        """Assert that a matching notification was sent at some point since the test began.
+
+        Polls every second until a notification matches or the timeout is reached. Only the params you pass
+        are checked. ``data`` is compared as a recursive dict subset; lists inside it are compared exactly.
+
+        Args:
+            target: The full notify action name (e.g. ``"notify.the_grown_ups"``), matched literally.
+            message: Expected message.
+            title: Expected title.
+            data: Expected data, as a subset.
+            timeout: Maximum time to wait in seconds (default: 5).
+
+        Raises:
+            AssertionError: If no notification matches within the timeout. The message lists every
+                notification recorded in the test.
+        """
+        self._wait_for_notification(target, message, title, data, timeout)
+
+    def assert_notification_cleared(self, target: str, tag: str, timeout: int = 5) -> None:
+        """Assert that a notification clear for ``tag`` was sent to ``target`` since the test began.
+
+        A clear is a notification whose message is ``clear_notification`` and whose ``data.tag`` is ``tag``.
+        Polls like :meth:`assert_notification_sent`.
+
+        Raises:
+            AssertionError: If no such clear is recorded within the timeout. The message lists every
+                notification recorded in the test.
+        """
+        self._wait_for_notification(target, CLEAR_MESSAGE, None, {"tag": tag}, timeout)
+
+    def assert_notification_not_sent(
+        self,
+        target: str,
+        message: str | None = None,
+        title: str | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> None:
+        """Assert that no matching notification has been recorded so far. Does not poll.
+
+        Takes the same matching params as :meth:`assert_notification_sent`.
+
+        Raises:
+            AssertionError: If a matching notification was sent. The message lists every notification
+                recorded in the test.
+        """
+        notifications = self.get_notifications()
+        if any(matches(n, target, message, title, data) for n in notifications):
+            raise AssertionError(f"Expected no notification to {describe_query(target, message, title, data)}, but one was sent.\n{describe_recorded(notifications)}")
+
+    def _wait_for_notification(self, target: str, message: str | None, title: str | None, data: dict[str, Any] | None, timeout: int) -> None:
+        start_time = time.time()
+        while True:
+            notifications = self.get_notifications()
+            if any(matches(n, target, message, title, data) for n in notifications):
+                return
+            if time.time() - start_time >= timeout:
+                raise AssertionError(f"No notification to {describe_query(target, message, title, data)} was sent within {timeout}s.\n{describe_recorded(notifications)}")
+            time.sleep(1)
+
+    def clean_up_notifications(self) -> None:
+        """Discard recorded notifications, dismiss persistent notifications and remove declared notify stubs.
+
+        This method is called automatically after each test function completes. Recorded notifications
+        are discarded even when a stub cannot be removed; stubs that fail to remove stay tracked.
+
+        Raises:
+            HomeAssistantClientError: If the reset or a stub removal fails.
+        """
+        errors = []
+        for action in sorted(self._notify_stubs):  # a copy: the loop removes from the set
+            try:
+                response = self._ws_send_receive({"id": 1, "type": "ha_test_harness/notify/stub_remove", "action": action})
+                self._ws_extract_result(response, f"remove notify stub {action}")
+                self._notify_stubs.discard(action)
+            except HomeAssistantClientError as e:
+                errors.append(str(e))
+        try:
+            self._ws_extract_result(self._ws_send_receive({"id": 1, "type": "ha_test_harness/notify/reset"}), "reset notifications")
+        except HomeAssistantClientError as e:
+            errors.append(str(e))
+        if errors:
+            raise HomeAssistantClientError("Failed to clean up notifications:\n" + "\n".join(errors))
 
     def ws_time_set(self, timestamp: str) -> dict[str, Any]:
         """Set the fake time to an absolute ISO 8601 timestamp via WebSocket.
