@@ -19,7 +19,7 @@ A test creates a registered entity with `given_an_entity`, shapes it with the bu
 Preconditions:
 
 - A scaffolded project with the default `configuration.yaml`.
-- Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`, `cover`.
+- Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`, `cover`, `alarm_control_panel`.
 
 - **Create and shape.** In `test_a_create`, call `home_assistant.given_an_entity("binary_sensor.test_motion", "off").with_device_class("motion").with_attributes({"icon": "mdi:motion-sensor"})`. `get_state("binary_sensor.test_motion")` returns state `off` with `device_class` `motion` and `icon` `mdi:motion-sensor`.
 - **Change and assert.** In the same test, call `home_assistant.set_state("binary_sensor.test_motion", "on")`, then `home_assistant.assert_entity_state("binary_sensor.test_motion", "on", expected_attributes={"device_class": "motion"})`. The assertion returns without raising.
