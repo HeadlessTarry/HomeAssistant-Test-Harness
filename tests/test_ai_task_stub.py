@@ -9,7 +9,7 @@ import pytest
 
 from ha_integration_test_harness import HomeAssistant
 from ha_integration_test_harness.exceptions import HomeAssistantClientError
-from tests.fakes import FakeCommandError, FakeWebSocketServer
+from tests.fakes import FakeWebSocketServer, reject_command
 
 SET = "ha_test_harness/ai_task/set"
 RESET = "ha_test_harness/ai_task/reset"
@@ -63,9 +63,9 @@ class TestDeclaring:
         assert sent(fake_websocket) == [{"type": SET, "error": "boom", "delay_seconds": 2}]
 
     def test_reports_a_refusal_from_home_assistant(self, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
-        fake_websocket.on(SET, lambda _command: (_ for _ in ()).throw(FakeCommandError("nope")))
+        fake_websocket.on(SET, reject_command)
 
-        with pytest.raises(HomeAssistantClientError, match="nope"):
+        with pytest.raises(HomeAssistantClientError, match="rejected"):
             ha_client.given_an_ai_task_response(data="x")
 
 
@@ -92,9 +92,9 @@ class TestRollback:
 
     def test_a_failed_clear_raises_and_is_retried_next_time(self, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
         ha_client.given_an_ai_task_response(data="x")
-        fake_websocket.on(RESET, lambda _command: (_ for _ in ()).throw(FakeCommandError("stuck")))
+        fake_websocket.on(RESET, reject_command)
 
-        with pytest.raises(HomeAssistantClientError, match="stuck"):
+        with pytest.raises(HomeAssistantClientError, match="rejected"):
             ha_client.clean_up_ai_task()
         fake_websocket.on(RESET, lambda _command: {"reset": True})
         ha_client.clean_up_ai_task()
