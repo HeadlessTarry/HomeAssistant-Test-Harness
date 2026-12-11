@@ -6,6 +6,7 @@ Docker commands through ``subprocess.run``, which ``FakeDockerCli`` answers.
 
 import logging
 import re
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -269,6 +270,111 @@ class TestStagedConfiguration:
             assert not (staged / path).exists(), path
         for path in kept:
             assert (staged / path).exists(), path
+
+    def test_fake_secrets_become_the_staged_secrets_when_there_are_no_real_ones(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "fakesecrets.yaml").write_bytes(b"token: fake\r\n")
+
+        staged = self.stage()
+
+        assert (staged / "secrets.yaml").read_bytes() == b"token: fake\r\n"
+        assert (staged / "fakesecrets.yaml").read_bytes() == b"token: fake\r\n"
+        assert not (ha_config_root / "secrets.yaml").exists()
+
+    def test_real_secrets_win_over_fake_secrets(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "secrets.yaml").write_text("token: real\n")
+        (ha_config_root / "fakesecrets.yaml").write_text("token: fake\n")
+
+        staged = self.stage()
+
+        assert (staged / "secrets.yaml").read_text() == "token: real\n"
+        assert (ha_config_root / "secrets.yaml").read_text() == "token: real\n"
+
+    def test_excluded_real_secrets_are_replaced_by_fake_secrets(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "secrets.yaml").write_text("token: real\n")
+        (ha_config_root / "fakesecrets.yaml").write_text("token: fake\n")
+
+        staged = self.stage(exclude_files=["secrets.yaml"])
+
+        assert (staged / "secrets.yaml").read_text() == "token: fake\n"
+        assert (ha_config_root / "secrets.yaml").read_text() == "token: real\n"
+
+    def test_a_glob_can_exclude_the_real_secrets(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "secrets.yaml").write_text("token: real\n")
+        (ha_config_root / "fakesecrets.yaml").write_text("token: fake\n")
+
+        staged = self.stage(exclude_files=["secrets.*"])
+
+        assert (staged / "secrets.yaml").read_text() == "token: fake\n"
+
+    def test_excluded_fake_secrets_are_not_substituted(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "fakesecrets.yaml").write_text("token: fake\n")
+
+        staged = self.stage(exclude_files=["fakesecrets.yaml"])
+
+        assert not (staged / "secrets.yaml").exists()
+        assert not (staged / "fakesecrets.yaml").exists()
+        assert not (ha_config_root / "secrets.yaml").exists()
+        assert (ha_config_root / "fakesecrets.yaml").read_text() == "token: fake\n"
+
+    def test_no_secrets_are_created_when_there_is_no_fake_secrets_file(self, ha_config_root: Path, staging_area: Path) -> None:
+        staged = self.stage()
+
+        assert not (staged / "secrets.yaml").exists()
+        assert not (ha_config_root / "secrets.yaml").exists()
+
+    def test_fake_secrets_in_a_subdirectory_are_left_where_they_are(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "packages").mkdir()
+        (ha_config_root / "packages" / "fakesecrets.yaml").write_text("token: fake\n")
+
+        staged = self.stage()
+
+        assert not (staged / "secrets.yaml").exists()
+        assert (staged / "packages" / "fakesecrets.yaml").read_text() == "token: fake\n"
+        assert not (staged / "packages" / "secrets.yaml").exists()
+        assert sorted(p.name for p in ha_config_root.iterdir()) == ["configuration.yaml", "packages"]
+        assert [p.name for p in (ha_config_root / "packages").iterdir()] == ["fakesecrets.yaml"]
+
+    @pytest.mark.parametrize(
+        ("real", "fake", "excluded", "expected"),
+        [
+            (False, True, [], "from fakesecrets.yaml"),
+            (True, True, [], "own secrets.yaml"),
+            (True, True, ["secrets.yaml"], "from fakesecrets.yaml"),
+            (False, False, [], "none"),
+            (False, True, ["fakesecrets.yaml"], "none"),
+        ],
+        ids=["fake only", "real wins", "real excluded", "neither", "fake excluded"],
+    )
+    def test_logs_where_the_staged_secrets_came_from(
+        self, ha_config_root: Path, staging_area: Path, caplog: pytest.LogCaptureFixture, real: bool, fake: bool, excluded: list[str], expected: str
+    ) -> None:
+        if real:
+            (ha_config_root / "secrets.yaml").write_text("token: real\n")
+        if fake:
+            (ha_config_root / "fakesecrets.yaml").write_text("token: fake\n")
+
+        with caplog.at_level(logging.DEBUG):
+            self.stage(exclude_files=excluded)
+
+        messages = [r.getMessage() for r in caplog.records if "Staged secrets" in r.getMessage()]
+        assert len(messages) == 1
+        assert expected in messages[0]
+
+    def test_a_failure_to_copy_fake_secrets_is_a_staging_error_and_cleans_up(self, ha_config_root: Path, staging_area: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        (ha_config_root / "fakesecrets.yaml").write_text("token: fake\n")
+        real_copy2 = shutil.copy2
+
+        def failing_copy2(src: Any, dst: Any, **kwargs: Any) -> Any:
+            if Path(dst).name == "secrets.yaml":
+                raise OSError("disk full")
+            return real_copy2(src, dst, **kwargs)
+
+        monkeypatch.setattr(shutil, "copy2", failing_copy2)
+
+        with pytest.raises(PersistentEntityError, match="Failed to stage Home Assistant configuration"):
+            self.stage()
+
+        assert list(staging_area.iterdir()) == []
 
     def test_persistent_entities_are_included_by_the_staged_configuration(self, ha_config_root: Path, staging_area: Path) -> None:
         entities = ha_config_root.parent / "entities.yaml"
