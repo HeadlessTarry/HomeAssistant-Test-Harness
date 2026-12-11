@@ -54,7 +54,7 @@ State set via `set_state()` on any entity (virtual or real). Automatically rolle
 _Avoid_: Synthetic state, fake state, test state
 
 **Test rollback**:
-The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed. The AI task stub is cleared, and AI task calls still waiting on its delay end with an error.
+The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed. The AI task stub is cleared, AI task calls still waiting on its delay end with an error, and AI task calls recorded during the test are discarded.
 _Avoid_: Cleanup, teardown, reset
 
 **Notification**:
@@ -87,6 +87,11 @@ _Avoid_: Mock notify service, fake device
 The outcome a test chooses for `ai_task.generate_data`: the data it returns, an error it raises, and how long it waits before responding.
 It applies to every call until test rollback.
 _Avoid_: AI mock, fake AI
+
+**AI task call**:
+A call that the configuration under test makes to `ai_task.generate_data` during a test, as the test harness records it: its task name, instructions, entity, structure and attachments, in the order the calls were made.
+It records what the configuration asked, not what the AI task stub answered, and it is recorded even when the call is still waiting or ends in an error.
+_Avoid_: AI request, prompt
 
 **Deploying configuration**:
 Copying HA config files (automations, templates, scripts, session-scoped entity definitions) into the Docker instance during startup, so HA reads them on initialization.

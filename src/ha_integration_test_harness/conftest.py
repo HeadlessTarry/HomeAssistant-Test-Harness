@@ -294,8 +294,8 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
       ``given_an_entity()``.
     - Calls ``clean_up_notifications()`` to discard recorded notifications, dismiss persistent
       notifications and remove notify stubs declared via ``given_a_notify_action()``.
-    - Calls ``clean_up_ai_task()`` to clear the AI task stub declared via ``given_an_ai_task_response()``
-      and end the ``ai_task.generate_data`` calls still waiting on its delay.
+    - Calls ``clean_up_ai_task()`` to clear the AI task stub declared via ``given_an_ai_task_response()``,
+      end the ``ai_task.generate_data`` calls still waiting on its delay and discard the recorded AI task calls.
 
     Tests don't need to explicitly request this fixture.
 
