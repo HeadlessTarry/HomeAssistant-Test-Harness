@@ -12,6 +12,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from homeassistant.components.alarm_control_panel import (
+    AlarmControlPanelEntity,
+    AlarmControlPanelEntityFeature,
+    AlarmControlPanelState,
+)
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.components.light import LightEntity
@@ -690,6 +695,87 @@ class VirtualCoverEntity(CoverEntity):
             attributes: If provided, replaces all extra attributes.
         """
         self._virtual_state = state.lower()
+        if attributes is not None:
+            self._virtual_attributes = dict(attributes)
+        self.async_write_ha_state()
+
+
+class VirtualAlarmControlPanelEntity(AlarmControlPanelEntity):
+    """A virtual alarm control panel with programmatically controlled state.
+
+    Any of the standard alarm states can be set directly. The arm, disarm and trigger services
+    change the state at once, without passing through 'arming', 'pending' or 'disarming'. No
+    code is needed, so every service call succeeds without a 'code' argument.
+    """
+
+    _attr_should_poll = False
+    _attr_code_format = None
+    _attr_code_arm_required = False
+    _attr_supported_features = (
+        AlarmControlPanelEntityFeature.ARM_HOME
+        | AlarmControlPanelEntityFeature.ARM_AWAY
+        | AlarmControlPanelEntityFeature.ARM_NIGHT
+        | AlarmControlPanelEntityFeature.ARM_VACATION
+        | AlarmControlPanelEntityFeature.TRIGGER
+    )
+
+    def __init__(self, unique_id: str, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        """Initialise the virtual alarm control panel entity.
+
+        Args:
+            unique_id: Unique ID for the entity registry entry.
+            entity_id: Desired entity ID (e.g. 'alarm_control_panel.house').
+            state: Initial state string (any standard alarm state, e.g. 'disarmed' or 'armed_away').
+            attributes: Initial extra attributes.
+        """
+        self._attr_unique_id = unique_id
+        self._attr_suggested_object_id = entity_id.split(".", 1)[1]
+        self._attr_name = entity_id.split(".", 1)[1]
+        self._attr_alarm_state = AlarmControlPanelState(state.lower())
+        self._virtual_attributes: dict[str, Any] = dict(attributes)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Return extra state attributes."""
+        return self._virtual_attributes
+
+    async def async_alarm_disarm(self, code: str | None = None) -> None:
+        """Disarm the panel at once."""
+        self._move_to(AlarmControlPanelState.DISARMED)
+
+    async def async_alarm_arm_home(self, code: str | None = None) -> None:
+        """Arm the panel in home mode at once."""
+        self._move_to(AlarmControlPanelState.ARMED_HOME)
+
+    async def async_alarm_arm_away(self, code: str | None = None) -> None:
+        """Arm the panel in away mode at once."""
+        self._move_to(AlarmControlPanelState.ARMED_AWAY)
+
+    async def async_alarm_arm_night(self, code: str | None = None) -> None:
+        """Arm the panel in night mode at once."""
+        self._move_to(AlarmControlPanelState.ARMED_NIGHT)
+
+    async def async_alarm_arm_vacation(self, code: str | None = None) -> None:
+        """Arm the panel in vacation mode at once."""
+        self._move_to(AlarmControlPanelState.ARMED_VACATION)
+
+    async def async_alarm_trigger(self, code: str | None = None) -> None:
+        """Trigger the alarm at once."""
+        self._move_to(AlarmControlPanelState.TRIGGERED)
+
+    def _move_to(self, state: AlarmControlPanelState) -> None:
+        """Change the state and push it to HA."""
+        self._attr_alarm_state = state
+        self.async_write_ha_state()
+
+    def set_virtual_state(self, state: str, attributes: dict[str, Any] | None = None) -> None:
+        """Update the entity state and optionally attributes, then push to HA.
+
+        Args:
+            state: New state string (any standard alarm state).
+            attributes: If provided, replaces all extra attributes.
+        """
+        self._attr_alarm_state = AlarmControlPanelState(state.lower())
         if attributes is not None:
             self._virtual_attributes = dict(attributes)
         self.async_write_ha_state()

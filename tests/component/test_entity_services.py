@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from homeassistant.components.alarm_control_panel import AlarmControlPanelEntityFeature, AlarmControlPanelState
 from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.core import State
 from homeassistant.exceptions import ServiceValidationError
@@ -320,3 +321,71 @@ class TestCover:
         attributes = state_of(component, self.COVER).attributes
         assert attributes["note"] == "front"
         assert attributes["device_class"] == "window"
+
+
+ALARM_STATES = [state.value for state in AlarmControlPanelState]
+ALARM_SERVICE_STATES = [
+    ("alarm_disarm", "disarmed"),
+    ("alarm_arm_home", "armed_home"),
+    ("alarm_arm_away", "armed_away"),
+    ("alarm_arm_night", "armed_night"),
+    ("alarm_arm_vacation", "armed_vacation"),
+    ("alarm_trigger", "triggered"),
+]
+
+
+class TestAlarmControlPanel:
+    PANEL = "alarm_control_panel.house"
+
+    @pytest.mark.parametrize("initial", ALARM_STATES)
+    def test_create_accepts_every_standard_alarm_state(self, component: ComponentHarness, initial: str) -> None:
+        create(component, self.PANEL, initial)
+
+        assert state_of(component, self.PANEL).state == initial
+
+    @pytest.mark.parametrize("new_state", ALARM_STATES)
+    def test_set_state_accepts_every_standard_alarm_state(self, component: ComponentHarness, new_state: str) -> None:
+        create(component, self.PANEL, "armed_home" if new_state == "disarmed" else "disarmed")
+
+        component.command("ha_test_harness/entity/set_state", entity_id=self.PANEL, state=new_state, attributes={})
+
+        assert state_of(component, self.PANEL).state == new_state
+
+    @pytest.mark.parametrize(("service", "expected"), ALARM_SERVICE_STATES)
+    def test_service_call_without_a_code_moves_to_the_matching_state(self, component: ComponentHarness, service: str, expected: str) -> None:
+        create(component, self.PANEL, "armed_home" if expected == "disarmed" else "disarmed")
+
+        call_service(component, "alarm_control_panel", service, self.PANEL)
+
+        assert state_of(component, self.PANEL).state == expected
+
+    def test_create_rejects_a_state_that_is_not_a_standard_alarm_state(self, component: ComponentHarness) -> None:
+        reply = component.command("ha_test_harness/entity/create", entity_id=self.PANEL, state="bogus", attributes={})
+
+        assert reply["success"] is False
+        assert component.hass.states.get(self.PANEL) is None
+
+    def test_alarm_advertises_arm_and_trigger_features(self, component: ComponentHarness) -> None:
+        create(component, self.PANEL, "disarmed")
+
+        expected = (
+            AlarmControlPanelEntityFeature.ARM_HOME
+            | AlarmControlPanelEntityFeature.ARM_AWAY
+            | AlarmControlPanelEntityFeature.ARM_NIGHT
+            | AlarmControlPanelEntityFeature.ARM_VACATION
+            | AlarmControlPanelEntityFeature.TRIGGER
+        )
+        assert state_of(component, self.PANEL).attributes["supported_features"] == expected
+
+    def test_alarm_requires_no_code(self, component: ComponentHarness) -> None:
+        create(component, self.PANEL, "disarmed")
+
+        assert state_of(component, self.PANEL).attributes["code_format"] is None
+        assert state_of(component, self.PANEL).attributes["code_arm_required"] is False
+
+    def test_attributes_passed_at_create_time_are_exposed(self, component: ComponentHarness) -> None:
+        create(component, self.PANEL, "disarmed", note="hallway", changed_by="test")
+
+        attributes = state_of(component, self.PANEL).attributes
+        assert attributes["note"] == "hallway"
+        assert attributes["changed_by"] == "test"

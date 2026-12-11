@@ -30,10 +30,10 @@ from ha_integration_test_harness import HomeAssistant
 
 
 class TestEntitiesManagedByTests:
-    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover"]
+    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel"]
     test_entities: ClassVar[list[str]] = [f"{domain}.per_test_entity" for domain in supported_domains]
-    # A cover has no "off" state; "closed" is its resting state
-    initial_states: ClassVar[dict[str, str]] = {"cover": "closed"}
+    # A cover has no "off" state ("closed" is its resting state), nor does an alarm panel ("disarmed")
+    initial_states: ClassVar[dict[str, str]] = {"cover": "closed", "alarm_control_panel": "disarmed"}
 
     @classmethod
     def initial_state(cls, entity_id: str) -> str:
@@ -228,6 +228,35 @@ class TestCoverEntity:
         for state in ("open", "opening", "closing", "closed"):
             home_assistant.set_state("cover.test_cover", state)
             home_assistant.assert_entity_state("cover.test_cover", state)
+
+
+class TestAlarmControlPanelEntity:
+    @pytest.mark.parametrize(
+        ("service", "expected_state"),
+        [
+            ("alarm_arm_home", "armed_home"),
+            ("alarm_arm_away", "armed_away"),
+            ("alarm_arm_night", "armed_night"),
+            ("alarm_arm_vacation", "armed_vacation"),
+            ("alarm_trigger", "triggered"),
+            ("alarm_disarm", "disarmed"),
+        ],
+    )
+    def test_service_calls_change_the_state_at_once_without_a_code(self, home_assistant: HomeAssistant, service: str, expected_state: str) -> None:
+        """Test that each arm, trigger and disarm service reaches its state with no code."""
+        home_assistant.given_an_entity("alarm_control_panel.test_alarm", "armed_home" if service == "alarm_disarm" else "disarmed")
+
+        home_assistant.call_action("alarm_control_panel", service, {"entity_id": "alarm_control_panel.test_alarm"})
+
+        home_assistant.assert_entity_state("alarm_control_panel.test_alarm", expected_state)
+
+    def test_set_state_accepts_the_states_no_service_produces(self, home_assistant: HomeAssistant) -> None:
+        """Test that set_state() can put the panel into the transitional and bypass states."""
+        home_assistant.given_an_entity("alarm_control_panel.test_alarm", "disarmed")
+
+        for state in ("arming", "pending", "disarming", "armed_custom_bypass", "disarmed"):
+            home_assistant.set_state("alarm_control_panel.test_alarm", state)
+            home_assistant.assert_entity_state("alarm_control_panel.test_alarm", state)
 
 
 class TestSelectEntity:

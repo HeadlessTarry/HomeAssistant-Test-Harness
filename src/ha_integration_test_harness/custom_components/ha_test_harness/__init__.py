@@ -5,7 +5,7 @@ entities during integration tests. Entities are fully registered in the HA Entit
 Registry (they have unique_ids), so they support area and label assignment via the
 standard entity registry API.
 
-Supported domains: sensor, binary_sensor, switch, light, media_player, select, cover.
+Supported domains: sensor, binary_sensor, switch, light, media_player, select, cover, alarm_control_panel.
 
 WebSocket commands exposed:
   ha_test_harness/entity/create     - Create a new virtual entity.
@@ -45,6 +45,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
 from .entity import (
+    VirtualAlarmControlPanelEntity,
     VirtualBinarySensorEntity,
     VirtualCoverEntity,
     VirtualLightEntity,
@@ -56,7 +57,7 @@ from .entity import (
 from .notifications import async_setup_notifications
 
 DOMAIN = "ha_test_harness"
-SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover"]
+SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel"]
 _PLATFORM_READY_TIMEOUT = 30  # seconds to wait for a platform callback to be registered
 _SETTLE_TIMEOUT = 2  # seconds to let a time change take effect before replying
 _SUN_ENTITY_ID = "sun.sun"
@@ -487,7 +488,7 @@ def _create_virtual_entity(domain: str, unique_id: str, entity_id: str, state: s
     """Instantiate the correct VirtualEntity subclass for the given domain.
 
     Args:
-        domain: HA domain ('sensor', 'binary_sensor', 'switch', 'light', 'media_player', 'select', 'cover').
+        domain: HA domain ('sensor', 'binary_sensor', 'switch', 'light', 'media_player', 'select', 'cover', 'alarm_control_panel').
         unique_id: Unique ID string for the entity registry entry.
         entity_id: Desired entity ID (e.g. 'sensor.test_temp').
         state: Initial state string.
@@ -513,6 +514,8 @@ def _create_virtual_entity(domain: str, unique_id: str, entity_id: str, state: s
         return VirtualSelectEntity(unique_id, entity_id, state, attributes)
     if domain == "cover":
         return VirtualCoverEntity(unique_id, entity_id, state, attributes)
+    if domain == "alarm_control_panel":
+        return VirtualAlarmControlPanelEntity(unique_id, entity_id, state, attributes)
     raise ValueError(f"Unsupported domain: {domain}")
 
 
