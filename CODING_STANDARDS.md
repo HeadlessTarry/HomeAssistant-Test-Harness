@@ -18,6 +18,13 @@ Scope: every `*.md`.
 - **Present state.** Describe what the repo contains today. Mention future tools or plugins only as a scope limit ("scope is limited to X; others may follow").
 - **ADR limitations.** Each ADR in `docs/adr/` names the platforms its decision covers and its known limitations.
 
+## 🧪 Example tests
+
+Scope: `examples/test_*.py`, `examples/home_assistant/**`, `examples/persistent_entities.yaml`.
+
+- **One owner per entity.** Each example test file owns the entities it drives and asserts on: trigger buttons, helpers, result entities and the automations or scripts that connect them. A file that needs a similar scenario declares its own set, and the config comment on each set names its file ("Used by test_x.py").
+- **Persistent entities hold no state between files.** An entity that two files use ties their outcome to run order, because a persistent entity keeps its state across tests and a frozen clock can make a repeated action change nothing.
+
 ## 🔐 Config and permissions
 
 Scope: `.github/workflows/**`, skill frontmatter.
