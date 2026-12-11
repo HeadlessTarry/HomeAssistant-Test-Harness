@@ -56,6 +56,7 @@ class HomeAssistant:
         self._entity_original_state: dict[str, dict[str, Any] | None] = {}
         self._frozen_entities: set[str] = set()
         self._notify_stubs: set[str] = set()
+        self._ai_task_stub_declared: bool = False
         self._known_area_ids: set[str] | None = None
         self._known_floor_ids: set[str] | None = None
         self._known_label_ids: set[str] | None = None
@@ -1817,6 +1818,57 @@ class HomeAssistant:
             errors.append(str(e))
         if errors:
             raise HomeAssistantClientError("Failed to clean up notifications:\n" + "\n".join(errors))
+
+    def given_an_ai_task_response(self, data: Any = _UNSET, error: str | None = None, delay_seconds: float = 0) -> None:
+        """Declare an AI task stub for the current test: the outcome of every ``ai_task.generate_data`` call.
+
+        From now until test rollback every ``ai_task.generate_data`` call behaves as the stub says, whatever
+        its ``task_name``, ``instructions`` or ``entity_id``. Calls are not matched to stubs and there is no
+        queue. A second declaration in the same test replaces the first. With no stub, a call returns
+        ``"Mock AI response"`` at once.
+
+        The delay runs on the same clock as Home Assistant's own timers, so it passes in real seconds and
+        ``time_machine`` advances move it forward like a script's ``delay`` or ``wait_for_trigger`` timeout.
+        Test rollback clears the stub and ends every call still waiting on its delay with a
+        ``HomeAssistantError``.
+
+        Args:
+            data: Any JSON value (a string, or a dict for a task with a ``structure``), returned unchanged as
+                the response's ``data``. Defaults to ``"Mock AI response"``. ``conversation_id`` is a fresh
+                UUID on each call.
+            error: A message; the action raises ``HomeAssistantError(error)`` instead of responding.
+                Cannot be combined with ``data``.
+            delay_seconds: How long the call waits before it responds or raises.
+
+        Raises:
+            ValueError: If both ``data`` and ``error`` are given, or ``delay_seconds`` is negative.
+            HomeAssistantClientError: If Home Assistant refuses the declaration.
+        """
+        if data is not _UNSET and error is not None:
+            raise ValueError("Cannot declare an AI task stub with both data and error; give one or the other")
+        if delay_seconds < 0:
+            raise ValueError(f"delay_seconds must not be negative, got {delay_seconds}")
+        command: dict[str, Any] = {"id": 1, "type": "ha_test_harness/ai_task/set", "delay_seconds": delay_seconds}
+        if data is not _UNSET:
+            command["data"] = data
+        if error is not None:
+            command["error"] = error
+        self._ai_task_stub_declared = True  # set first: a failed declaration may still have reached Home Assistant
+        self._ws_extract_result(self._ws_send_receive(command), "declare AI task stub")
+
+    def clean_up_ai_task(self) -> None:
+        """Clear the AI task stub and end the ``ai_task.generate_data`` calls still waiting on its delay.
+
+        This method is called automatically after each test function completes. It does nothing when the
+        test declared no stub. A failed clear is retried on the next call.
+
+        Raises:
+            HomeAssistantClientError: If the clear fails.
+        """
+        if not self._ai_task_stub_declared:
+            return
+        self._ws_extract_result(self._ws_send_receive({"id": 1, "type": "ha_test_harness/ai_task/reset"}), "clear AI task stub")
+        self._ai_task_stub_declared = False
 
     def ws_time_set(self, timestamp: str) -> dict[str, Any]:
         """Set the fake time to an absolute ISO 8601 timestamp via WebSocket.

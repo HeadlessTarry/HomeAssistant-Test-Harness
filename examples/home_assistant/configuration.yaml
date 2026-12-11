@@ -83,6 +83,53 @@ script:
           title: "Boiler"
           message: "Check the boiler pressure"
 
+  # Scripts that race an AI call against a timeout. Used by test_ai_task_stub.py.
+  example_ai_task_call:
+    alias: "Example - Ask the AI for a greeting"
+    sequence:
+      - action: ai_task.generate_data
+        continue_on_error: true
+        response_variable: ai
+        data:
+          task_name: "Greeting"
+          instructions: "Say hello"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ai_race_response
+        data:
+          value: "{{ ai.data if ai is defined else 'ai failed' }}"
+
+  example_ai_task_race:
+    alias: "Example - Race the AI against a timeout"
+    fields:
+      timeout_seconds:
+        description: How long to wait for the AI before giving up
+    sequence:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ai_race_response
+        data:
+          value: waiting
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ai_race_outcome
+        data:
+          value: waiting
+      - action: script.turn_on
+        target:
+          entity_id: script.example_ai_task_call
+      - wait_for_trigger:
+          - trigger: state
+            entity_id: input_text.ai_race_response
+            from: waiting
+        timeout: "{{ timeout_seconds }}"
+        continue_on_timeout: true
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ai_race_outcome
+        data:
+          value: "{{ 'timeout' if wait.trigger is none else wait.trigger.to_state.state }}"
+
 automation:
   # Turns on all lights labelled 'test_label_target' when the label automation
   # trigger button is pressed. Used by label-management example tests.
