@@ -121,7 +121,7 @@ async def ws_ai_task_reset(hass: HomeAssistant, connection: ActiveConnection, ms
     """Handle ha_test_harness/ai_task/reset: clear the stub and end waiting calls with an error, without waiting on anything."""
     state: AiTaskState = hass.data[DOMAIN]["ai_task"]
     state.stub = AiTaskStub()
-    for waiter in list(state.waiting):
+    for waiter in state.waiting:
         if not waiter.done():
             waiter.set_exception(HomeAssistantError(ROLLBACK_MESSAGE))
     connection.send_result(msg["id"], {"reset": True})
