@@ -32,6 +32,8 @@ input_button:
     name: "Turn on brightness light"
   ai_task_trigger:
     name: "AI task trigger"
+  ai_stub_trigger:
+    name: "AI task stub trigger"
   clock_coherence_delay_trigger:
     name: "Clock coherence delay trigger"
 
@@ -288,6 +290,25 @@ automation:
       - action: input_text.set_value
         target:
           entity_id: input_text.ai_greeting_result
+        data:
+          value: "{{ ai_response.data }}"
+
+  # Example automation: stores the ai_task.generate_data response in its own entity.
+  # Used by test_ai_task_stub.py; its button and result entity are reserved exclusively for that file.
+  - id: example_ai_task_stub_with_response
+    alias: "Example - AI task stub response"
+    trigger:
+      - platform: state
+        entity_id: input_button.ai_stub_trigger
+    action:
+      - action: ai_task.generate_data
+        response_variable: ai_response
+        data:
+          task_name: "Stub greeting"
+          instructions: "Generate a stub greeting"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.ai_stub_greeting_result
         data:
           value: "{{ ai_response.data }}"
 

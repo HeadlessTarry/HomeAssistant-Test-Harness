@@ -49,6 +49,10 @@ input_text:
     name: AI Greeting Result
     initial: ""
     max: 255
+  ai_stub_greeting_result:
+    name: AI Stub Greeting Result
+    initial: ""
+    max: 255
   ai_race_response:
     name: AI Race Response
     initial: ""

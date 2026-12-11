@@ -36,13 +36,12 @@ class TestStubbedResponse:
 
         assert response["data"] == {"a": 1}
 
-    def test_an_automation_sees_the_declared_data(self, home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
+    def test_an_automation_sees_the_declared_data(self, home_assistant: HomeAssistant) -> None:
         home_assistant.given_an_ai_task_response(data="Hello")
-        time_machine.fast_forward(timedelta(seconds=1))  # an input_button's state is its press time, so a press at an unchanged time is no state change
 
-        home_assistant.call_action("input_button", "press", {"entity_id": "input_button.ai_task_trigger"})
+        home_assistant.call_action("input_button", "press", {"entity_id": "input_button.ai_stub_trigger"})
 
-        home_assistant.assert_entity_state("input_text.ai_greeting_result", "Hello")
+        home_assistant.assert_entity_state("input_text.ai_stub_greeting_result", "Hello")
 
 
 class TestFailingAiTask:
