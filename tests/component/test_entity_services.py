@@ -359,6 +359,12 @@ class TestAlarmControlPanel:
 
         assert state_of(component, self.PANEL).state == expected
 
+    def test_create_rejects_a_state_that_is_not_a_standard_alarm_state(self, component: ComponentHarness) -> None:
+        reply = component.command("ha_test_harness/entity/create", entity_id=self.PANEL, state="bogus", attributes={})
+
+        assert reply["success"] is False
+        assert component.hass.states.get(self.PANEL) is None
+
     def test_alarm_advertises_arm_and_trigger_features(self, component: ComponentHarness) -> None:
         create(component, self.PANEL, "disarmed")
 

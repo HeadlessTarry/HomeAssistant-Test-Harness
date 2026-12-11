@@ -39,4 +39,4 @@ Known limitations:
 - No timed transitions: the panel never moves from `pending` to `triggered` or from `arming` to `armed_*` on its own. A test that needs `arming`, `disarming`, `pending` or `armed_custom_bypass` sets it explicitly, because no service call produces them.
 - No `alarm_arm_custom_bypass` service: the feature is not advertised.
 - No integration-specific behavior, such as that of Abode or Manual Alarm, beyond the standard entity contract.
-- An unknown state string raises `ValueError` when the entity is created or set.
+- A state string that is not a standard alarm state fails the create or set command with an error reply, and no entity is registered.
