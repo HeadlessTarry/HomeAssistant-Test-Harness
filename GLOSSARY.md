@@ -54,7 +54,7 @@ State set via `set_state()` on any entity (virtual or real). Automatically rolle
 _Avoid_: Synthetic state, fake state, test state
 
 **Test rollback**:
-The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed.
+The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed. The AI task stub is cleared, and AI task calls still waiting on its delay end with an error.
 _Avoid_: Cleanup, teardown, reset
 
 **Notification**:
@@ -82,6 +82,11 @@ _Avoid_: Notification (when the stored notification is meant)
 A stand-in `notify` action declared within a test, for a notification target that does not exist in the test environment, such as a mobile app device.
 It accepts every notification sent to it.
 _Avoid_: Mock notify service, fake device
+
+**AI task stub**:
+The outcome a test chooses for `ai_task.generate_data`: the data it returns, an error it raises, and how long it waits before responding.
+It applies to every call until test rollback.
+_Avoid_: AI mock, fake AI
 
 **Deploying configuration**:
 Copying HA config files (automations, templates, scripts, session-scoped entity definitions) into the Docker instance during startup, so HA reads them on initialization.

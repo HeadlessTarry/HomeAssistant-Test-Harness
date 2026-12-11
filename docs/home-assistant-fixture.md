@@ -22,6 +22,8 @@ home_assistant.assert_notification_sent(target: str, message: str | None = None,
 home_assistant.assert_notification_cleared(target: str, tag: str, timeout: int = 5) -> None
 home_assistant.assert_notification_not_sent(target: str, message: str | None = None, title: str | None = None, data: dict | None = None) -> None
 home_assistant.clean_up_notifications() -> None
+home_assistant.given_an_ai_task_response(data: Any = <default>, error: str | None = None, delay_seconds: float = 0) -> None
+home_assistant.clean_up_ai_task() -> None
 ```
 
 ## Usage
@@ -288,6 +290,46 @@ def test_garage_door_alert(home_assistant):
 ### `clean_up_notifications()`
 
 Discards the recorded notifications, dismisses persistent notifications and removes notify stubs declared with `given_a_notify_action()`.
+This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
+
+## AI tasks
+
+The harness provides its own `ai_task.generate_data` action. With no stub it returns `{"conversation_id": <new UUID>, "data": "Mock AI response"}` at once.
+A test changes that with an AI task stub, to test how the configuration copes with an AI call that fails or is slow.
+
+### `given_an_ai_task_response(data=<default>, error=None, delay_seconds=0)`
+
+Declares the AI task stub for the current test. From then until test rollback, every `ai_task.generate_data` call behaves as the stub says, whatever its `task_name`, `instructions` or `entity_id`.
+Calls are not matched to stubs and there is no queue. A second declaration in the same test replaces the first.
+
+- **data**: Any JSON value (a string, or a dict for a task with a `structure`), returned unchanged as the response's `data`. Defaults to `"Mock AI response"`. `conversation_id` is a fresh UUID on each call.
+- **error**: A message. The action raises `HomeAssistantError(<message>)` instead of responding. Cannot be combined with `data`.
+- **delay_seconds**: How long the call waits before it responds or raises. The wait runs on the same clock as Home Assistant's own timers: it passes in real seconds, and `time_machine` advances move it forward like a script's `delay` or `wait_for_trigger` timeout.
+
+Raises `ValueError`, before contacting Home Assistant, when both `data` and `error` are given or `delay_seconds` is negative.
+
+**Example:** a script races the AI call against a `wait_for_trigger` with a timeout, and falls back when the AI is too slow or fails:
+
+```python
+def test_falls_back_when_the_ai_is_slow(home_assistant, time_machine):
+    home_assistant.given_an_ai_task_response(data="Hello", delay_seconds=60)
+    home_assistant.call_action("script", "send_notification")
+
+    time_machine.fast_forward(timedelta(seconds=16))  # past the script's 15-second timeout
+
+    home_assistant.assert_notification_sent("notify.mobile_app_alice", message="Default message")
+
+
+def test_falls_back_when_the_ai_fails(home_assistant):
+    home_assistant.given_an_ai_task_response(error="The AI is down")
+    home_assistant.call_action("script", "send_notification")
+
+    home_assistant.assert_notification_sent("notify.mobile_app_alice", message="Default message")
+```
+
+### `clean_up_ai_task()`
+
+Clears the AI task stub and ends every `ai_task.generate_data` call still waiting on its delay with `HomeAssistantError("AI task stub cleared by test rollback")`, so a stale response cannot reach the next test.
 This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
 
 ## EntityBuilder

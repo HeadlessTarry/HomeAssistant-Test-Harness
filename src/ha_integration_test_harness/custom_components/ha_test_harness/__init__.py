@@ -18,6 +18,9 @@ WebSocket commands exposed:
   ha_test_harness/time/get          - Get current frozen time.
   ha_test_harness/notify/*          - Read and reset recorded notifications, add and remove notify stubs
                                       (see ``notifications.py``).
+  ha_test_harness/ai_task/set       - Declare the AI task stub: the outcome of every ai_task.generate_data call
+                                      (see ``ai_task.py``).
+  ha_test_harness/ai_task/reset     - Clear the AI task stub and end the calls waiting on its delay.
 """
 
 from __future__ import annotations
@@ -28,7 +31,6 @@ import functools
 import heapq
 import logging
 import time
-import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -38,12 +40,13 @@ from homeassistant.components import websocket_api
 from homeassistant.components.template.template_entity import TemplateEntity
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import async_response, websocket_command
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import discovery
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
+from .ai_task import async_setup_ai_task
 from .entity import (
     VirtualAlarmControlPanelEntity,
     VirtualBinarySensorEntity,
@@ -109,35 +112,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async_setup_notifications(hass)
 
-    hass.services.async_register(
-        "ai_task",
-        "generate_data",
-        async_service_generate_data,
-        schema=vol.Schema({}, extra=vol.ALLOW_EXTRA),
-        supports_response=SupportsResponse.ONLY,
-    )
+    async_setup_ai_task(hass)
 
     _LOGGER.info("[ha_test_harness] Integration loaded")
     return True
-
-
-def async_service_generate_data(call: ServiceCall) -> ServiceResponse:
-    """Handle ai_task.generate_data service calls.
-
-    Returns a fixed mock response to allow automations that use ai_task.generate_data
-    to complete without error during integration tests.
-
-    Args:
-        call: The service call object containing task_name, instructions, and optional parameters.
-
-    Returns:
-        A dictionary with conversation_id (UUID) and data (fixed mock response).
-    """
-    _LOGGER.info("[ha_test_harness] ai_task.generate_data called with data: %s", call.data)
-    return {
-        "conversation_id": str(uuid.uuid4()),
-        "data": "Mock AI response",
-    }
 
 
 def _apply_template_monkey_patch(hass: HomeAssistant) -> None:
