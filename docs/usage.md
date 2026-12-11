@@ -56,6 +56,29 @@ Your Home Assistant repository must contain:
 
 The harness mounts your entire repository, so all files are available to Home Assistant.
 
+## 🔑 Secrets
+
+A configuration that uses `!secret` fails to load when `secrets.yaml` is missing, and teams usually keep
+the real `secrets.yaml` out of git. To keep a fresh clone or CI run working, put placeholder values in
+`fakesecrets.yaml` at the root of your Home Assistant configuration:
+
+```text
+home_assistant/
+├── configuration.yaml
+└── fakesecrets.yaml         # placeholder values for every !secret reference
+```
+
+When the harness stages your configuration, it applies these rules:
+
+- If no `secrets.yaml` is staged, the harness copies `fakesecrets.yaml` into the staged configuration as `secrets.yaml`.
+- If a `secrets.yaml` is staged, it is used unchanged. A real `secrets.yaml` always wins.
+- A file that matches `ha_exclude_files` counts as not staged. Excluding `secrets.yaml` makes `fakesecrets.yaml` take its place. Excluding `fakesecrets.yaml` stops it from being substituted.
+- Only the configuration root is checked. A `fakesecrets.yaml` in a subdirectory is staged as an ordinary file.
+- `fakesecrets.yaml` itself is still staged as an ordinary file, and your own configuration directory is never modified.
+
+Make sure `fakesecrets.yaml` defines every secret your configuration references: the harness does not check this.
+Run `pytest --log-level=DEBUG` to see which source the staged `secrets.yaml` came from.
+
 ## Documentation
 
 - **[Architecture](architecture.md)** — When understanding the test environment: container layout, startup sequence, parallel execution, HA image override
