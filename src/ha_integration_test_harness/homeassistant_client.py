@@ -1127,9 +1127,8 @@ class HomeAssistant:
         ``switch``, ``light``, ``media_player``, ``select``, ``cover``, ``alarm_control_panel``.
 
         Pass ``attributes`` to create the entity with its attributes in the same state write
-        as its state. Chaining ``.with_attributes()`` instead writes them in a second state
-        change, and a template that reads an attribute the first write lacks can raise, which
-        Home Assistant then rate-limits to one render per 60 s.
+        as its state. See "Templates that read attributes" in ``docs/writing-tests.md`` for why
+        this matters to templates.
 
         If called a second time with the same ``entity_id``, the existing entity's state
         (and ``attributes``, when given) is updated in place in one write (equivalent to

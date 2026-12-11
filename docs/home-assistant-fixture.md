@@ -157,7 +157,7 @@ Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`,
 
 - **entity_id**: Entity ID (e.g., `"sensor.test_temp"`). The domain prefix must be one of the supported domains listed above.
 - **state**: Initial state value (e.g., `"on"`, `"off"`, `"20.5"`)
-- **attributes**: Optional attributes to create the entity with, written in the same state write as `state`. The returned builder starts from them, so later `.with_attributes()` and `.with_device_class()` calls merge with them. Without it, the entity is created with no extra attributes.
+- **attributes**: Optional attributes to create the entity with, written in the same state write as `state`. The returned builder starts from them, so later `.with_attributes()` and `.with_device_class()` calls merge with them.
 
 Returns an `EntityBuilder` for fluent configuration. See [EntityBuilder](#entitybuilder) below.
 
