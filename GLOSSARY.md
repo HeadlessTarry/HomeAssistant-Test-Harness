@@ -87,6 +87,11 @@ _Avoid_: Mock notify service, fake device
 Copying HA config files (automations, templates, scripts, session-scoped entity definitions) into the Docker instance during startup, so HA reads them on initialization.
 _Avoid_: Deploying config, installing config, loading config
 
+**Fake secrets**:
+A `fakesecrets.yaml` file at the root of the downstream project's Home Assistant configuration, holding placeholder values for its `!secret` references.
+When deploying configuration, the test harness deploys it as `secrets.yaml` unless a `secrets.yaml` is deployed too; a real `secrets.yaml` always wins.
+_Avoid_: Dummy secrets, test secrets
+
 **Dynamically registering virtual entities**:
 Creating virtual entities at runtime via websocket commands during test execution, as opposed to deploying configuration at startup.
 _Avoid_: Creating test entities, adding entities

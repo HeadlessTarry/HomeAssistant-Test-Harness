@@ -233,6 +233,27 @@ class DockerComposeManager:
 
         return ignore_func
 
+    @staticmethod
+    def _stage_fake_secrets(staging_dir: Path) -> None:
+        """Stage ``fakesecrets.yaml`` as ``secrets.yaml`` when no ``secrets.yaml`` was staged.
+
+        Only the staging root is checked, so a file excluded from staging counts as absent and a
+        real ``secrets.yaml`` always wins. The consumer's source config is never touched.
+
+        Args:
+            staging_dir: The staging directory the config root has already been copied into.
+        """
+        secrets = staging_dir / "secrets.yaml"
+        fake_secrets = staging_dir / "fakesecrets.yaml"
+
+        if secrets.exists():
+            logger.debug("Staged secrets.yaml from the config's own secrets.yaml")
+        elif fake_secrets.exists():
+            shutil.copy2(fake_secrets, secrets)
+            logger.debug("Staged secrets.yaml from fakesecrets.yaml")
+        else:
+            logger.debug("Staged secrets: none (no secrets.yaml or fakesecrets.yaml was staged)")
+
     def _stage_ha_config_with_entities(self) -> Path:
         """Stage Home Assistant config directory with bundled integration and optional entities overlay.
 
@@ -271,6 +292,8 @@ class DockerComposeManager:
                     shutil.copytree(src, dst, symlinks=False, ignore=self._get_copy_ignore_function())
                 else:
                     shutil.copy2(src, dst)
+
+            self._stage_fake_secrets(staging_dir)
 
             # Inject the bundled ha_test_harness custom integration
             self._inject_custom_integration(staging_dir)
