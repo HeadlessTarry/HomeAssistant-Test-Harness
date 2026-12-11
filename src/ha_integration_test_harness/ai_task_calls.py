@@ -54,7 +54,7 @@ def describe_query(
         for name, value in (
             ("task_name", task_name),
             ("instructions", instructions),
-            ("instructions_containing", None if instructions_containing is None else (instructions_containing if isinstance(instructions_containing, str) else list(instructions_containing))),
+            ("instructions_containing", instructions_containing if isinstance(instructions_containing, str) else (fragments_of(instructions_containing) or None)),
             ("entity_id", entity_id),
             ("structure", structure),
         )
