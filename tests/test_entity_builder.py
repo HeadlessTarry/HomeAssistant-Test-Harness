@@ -57,6 +57,46 @@ class TestGivenAnEntity:
         assert len(fake_websocket.commands_of("ha_test_harness/entity/create")) == 1
         assert fake_websocket.commands_of("ha_test_harness/entity/set_state")[-1]["state"] == "1"
 
+    def test_creates_the_entity_with_its_attributes_in_a_single_write(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
+        entity_is_in_ha(fake_http, "switch.test_attrs", "on", {"next_trigger": "2026-07-02T08:30:00+00:00"})
+
+        ha_client.given_an_entity("switch.test_attrs", "on", attributes={"next_trigger": "2026-07-02T08:30:00+00:00"})
+
+        assert fake_websocket.commands_of("ha_test_harness/entity/create") == [
+            {
+                "id": 1,
+                "type": "ha_test_harness/entity/create",
+                "entity_id": "switch.test_attrs",
+                "state": "on",
+                "attributes": {"next_trigger": "2026-07-02T08:30:00+00:00"},
+            }
+        ]
+        assert fake_websocket.commands_of("ha_test_harness/entity/set_state") == []
+
+    def test_the_builder_starts_from_the_given_attributes_and_merges_later_ones(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
+        entity_is_in_ha(fake_http, "switch.test_attrs_merge", "on", {"next_trigger": "soon"})
+
+        ha_client.given_an_entity("switch.test_attrs_merge", "on", attributes={"next_trigger": "soon"}).with_device_class("outlet")
+
+        assert fake_websocket.commands_of("ha_test_harness/entity/set_state")[-1]["attributes"] == {"next_trigger": "soon", "device_class": "outlet"}
+
+    def test_asking_again_with_attributes_updates_state_and_attributes_in_one_write(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
+        entity_is_in_ha(fake_http, "switch.test_reentry_attrs", "off")
+        ha_client.given_an_entity("switch.test_reentry_attrs", "off")
+
+        ha_client.given_an_entity("switch.test_reentry_attrs", "on", attributes={"next_trigger": "soon"})
+
+        assert len(fake_websocket.commands_of("ha_test_harness/entity/create")) == 1
+        assert fake_websocket.commands_of("ha_test_harness/entity/set_state") == [
+            {
+                "id": 1,
+                "type": "ha_test_harness/entity/set_state",
+                "entity_id": "switch.test_reentry_attrs",
+                "state": "on",
+                "attributes": {"next_trigger": "soon"},
+            }
+        ]
+
 
 class TestWithAttributes:
     def test_sets_attributes_while_keeping_the_current_state(self, fake_http: FakeHttp, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:

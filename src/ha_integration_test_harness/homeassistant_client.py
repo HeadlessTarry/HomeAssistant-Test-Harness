@@ -1117,7 +1117,7 @@ class HomeAssistant:
             time.sleep(interval)
             interval = min(interval * 2, _HEALTH_CHECK_MAX_INTERVAL)
 
-    def given_an_entity(self, entity_id: str, state: str) -> EntityBuilder:
+    def given_an_entity(self, entity_id: str, state: str, *, attributes: dict[str, Any] | None = None) -> EntityBuilder:
         """Create a fully-registered entity for testing purposes with automatic cleanup.
 
         Creates the entity via the bundled ``ha_test_harness`` custom integration using
@@ -1126,14 +1126,23 @@ class HomeAssistant:
         returned builder. Supported domains: ``sensor``, ``binary_sensor``,
         ``switch``, ``light``, ``media_player``, ``select``, ``cover``, ``alarm_control_panel``.
 
+        Pass ``attributes`` to create the entity with its attributes in the same state write
+        as its state. Chaining ``.with_attributes()`` instead writes them in a second state
+        change, and a template that reads an attribute the first write lacks can raise, which
+        Home Assistant then rate-limits to one render per 60 s.
+
         If called a second time with the same ``entity_id``, the existing entity's state
-        is updated in place (equivalent to calling ``set_state()``). The entity is tracked
-        for automatic cleanup at the end of the test regardless.
+        (and ``attributes``, when given) is updated in place in one write (equivalent to
+        calling ``set_state()``). The entity is tracked for automatic cleanup at the end of
+        the test regardless.
 
         Args:
             entity_id: The entity ID to create (e.g., 'sensor.test_temp'). The domain prefix
                 must be one of the supported domains listed above.
             state: The initial state value for the entity.
+            attributes: Optional attributes to create the entity with, written together with
+                ``state``. The returned builder starts from them, so later ``.with_attributes()``
+                and ``.with_device_class()`` calls merge with them.
 
         Returns:
             An EntityBuilder instance for fluent configuration of the entity.
@@ -1144,10 +1153,12 @@ class HomeAssistant:
         """
         if entity_id in self._created_entities:
             # Entity already exists — update its state in place.
-            self.set_state(entity_id, state)
+            self.set_state(entity_id, state, attributes)
             return EntityBuilder(self, entity_id)
 
         payload: dict[str, Any] = {"id": 1, "type": "ha_test_harness/entity/create", "entity_id": entity_id, "state": state}
+        if attributes is not None:
+            payload["attributes"] = attributes
         # Use a generous timeout: the server-side handler waits up to 30s for the platform to be
         # ready (e.g. on the very first entity creation after HA starts), so the socket timeout must
         # exceed that to avoid a spurious WebSocket timeout error.

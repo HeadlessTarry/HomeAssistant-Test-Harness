@@ -12,7 +12,7 @@ home_assistant.get_state(entity_id: str) -> dict
 home_assistant.get_config() -> dict
 home_assistant.assert_entity_state(entity_id: str, expected_state: str | Callable[[str], bool] | None = None, expected_attributes: dict = None, timeout: int = 5) -> None
 home_assistant.remove_entity(entity_id: str) -> None
-home_assistant.given_an_entity(entity_id: str, state: str) -> EntityBuilder
+home_assistant.given_an_entity(entity_id: str, state: str, *, attributes: dict = None) -> EntityBuilder
 home_assistant.clean_up_test_entities() -> None
 home_assistant.restore_entity_config() -> None
 home_assistant.call_action(domain: str, action: str, data: dict = None) -> None
@@ -144,7 +144,7 @@ Removes an entity from Home Assistant.
   This is idempotent — if the entity is not found the command still succeeds.
 - Otherwise, the entity is removed via the REST API, which removes it from the state machine only.
 
-### `given_an_entity(entity_id, state) -> EntityBuilder`
+### `given_an_entity(entity_id, state, *, attributes=None) -> EntityBuilder`
 
 Creates a fully-registered entity for testing with **automatic cleanup**.
 
@@ -157,10 +157,13 @@ Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`,
 
 - **entity_id**: Entity ID (e.g., `"sensor.test_temp"`). The domain prefix must be one of the supported domains listed above.
 - **state**: Initial state value (e.g., `"on"`, `"off"`, `"20.5"`)
+- **attributes**: Optional attributes to create the entity with, written in the same state write as `state`. The returned builder starts from them, so later `.with_attributes()` and `.with_device_class()` calls merge with them. Without it, the entity is created with no extra attributes.
 
 Returns an `EntityBuilder` for fluent configuration. See [EntityBuilder](#entitybuilder) below.
 
-If called multiple times with the same `entity_id`, the entity's state is updated in place — it is tracked only once.
+If called multiple times with the same `entity_id`, the entity's state (and `attributes`, when given) is updated in place in one write — it is tracked only once.
+
+Pass the attributes that your configuration's templates read as `attributes`, rather than chaining `.with_attributes()`. See [Templates that read attributes](writing-tests.md#templates-that-read-attributes).
 
 **Basic example:**
 
@@ -169,6 +172,13 @@ def test_automation(home_assistant):
     home_assistant.given_an_entity("sensor.test", "42")
     assert home_assistant.get_state("sensor.test")["state"] == "42"
     # No cleanup needed - handled automatically!
+```
+
+**With attributes:**
+
+```python
+def test_template_reads_an_attribute(home_assistant):
+    home_assistant.given_an_entity("switch.schedule_morning_alarm", "on", attributes={"next_trigger": "2026-07-02T08:30:00+00:00"})
 ```
 
 **With builder chaining:**

@@ -85,6 +85,24 @@ home_assistant.set_state("light.living_room_floor_lamp", "on")  # ❌ Bypasses t
 home_assistant.call_action("light", "turn_on", {"entity_id": "light.living_room_floor_lamp"})  # ✅
 ```
 
+## Templates that read attributes
+
+When a template in your configuration reads an attribute of an entity, give the entity that attribute in the same write that creates it. Pass it as `attributes` to `given_an_entity()`:
+
+```python
+home_assistant.given_an_entity("switch.schedule_morning_alarm", "on", attributes={"next_trigger": "2026-07-02T08:30:00+00:00"})  # ✅
+```
+
+Do not create the entity bare and chain `.with_attributes()`:
+
+```python
+home_assistant.given_an_entity("switch.schedule_morning_alarm", "on").with_attributes({"next_trigger": "2026-07-02T08:30:00+00:00"})  # ❌
+```
+
+The chained form writes the state twice. Between the writes the entity has no `next_trigger`, so a template that reads it, such as `as_datetime(...)`, raises an error and its entity becomes `unavailable`. Home Assistant limits a template that raised to one render per 60 s. The harness's fake clock moves only when you advance it, so those 60 s do not pass while `assert_entity_state()` polls. The entity stays `unavailable` until the test advances the clock by 60 s or more.
+
+`given_an_entity(..., attributes=...)` writes the state and attributes together, so no render ever sees the entity without them.
+
 ## Polling for State Changes
 
 ```python
