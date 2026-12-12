@@ -4,9 +4,15 @@ The component registers its own response-only ``ai_task.generate_data`` action. 
 fixed mock response at once. A test declares an AI task stub to choose the data it returns, an error it
 raises, and how long it waits first. One stub applies to every call until test rollback.
 
+Every call is also recorded, in call order, as soon as it arrives. The record is made in this module's own
+handler, not by a ``call_service`` event listener as notifications are, which is safe only because the
+component owns the one ``ai_task.generate_data`` handler.
+
 WebSocket commands exposed:
   ha_test_harness/ai_task/set   - Declare the AI task stub, replacing any earlier one.
-  ha_test_harness/ai_task/reset  - Clear the stub and end calls still waiting on its delay with an error.
+  ha_test_harness/ai_task/get   - Return the calls recorded since the last reset, in call order.
+  ha_test_harness/ai_task/reset  - Clear the stub, end calls still waiting on its delay with an error and
+                                   discard the recorded calls.
 """
 
 from __future__ import annotations
@@ -24,10 +30,12 @@ from homeassistant.components.websocket_api.decorators import async_response, we
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 
 DOMAIN = "ha_test_harness"
 DEFAULT_DATA = "Mock AI response"
 ROLLBACK_MESSAGE = "AI task stub cleared by test rollback"
+RECORDED_FIELDS = ("task_name", "instructions", "entity_id", "structure", "attachments")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,15 +51,16 @@ class AiTaskStub:
 
 @dataclass
 class AiTaskState:
-    """The current stub, and the calls waiting on a delay."""
+    """The current stub, the calls waiting on a delay, and every call recorded since the last reset."""
 
     stub: AiTaskStub
     waiting: set[asyncio.Future[None]]
+    calls: list[dict[str, Any]]
 
 
 def async_setup_ai_task(hass: HomeAssistant) -> None:
     """Register ``ai_task.generate_data`` and the AI task WebSocket commands."""
-    hass.data[DOMAIN]["ai_task"] = AiTaskState(stub=AiTaskStub(), waiting=set())
+    hass.data[DOMAIN]["ai_task"] = AiTaskState(stub=AiTaskStub(), waiting=set(), calls=[])
 
     async def generate_data(call: ServiceCall) -> ServiceResponse:
         return await _generate_data(hass, call)
@@ -64,12 +73,14 @@ def async_setup_ai_task(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
     websocket_api.async_register_command(hass, ws_ai_task_set)
+    websocket_api.async_register_command(hass, ws_ai_task_get)
     websocket_api.async_register_command(hass, ws_ai_task_reset)
 
 
 async def _generate_data(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    """Handle ai_task.generate_data: wait, then respond or raise as the stub says."""
+    """Handle ai_task.generate_data: record the call, wait, then respond or raise as the stub says."""
     state: AiTaskState = hass.data[DOMAIN]["ai_task"]
+    state.calls.append({**{field: call.data.get(field) for field in RECORDED_FIELDS}, "time": dt_util.utcnow().isoformat()})
     stub = state.stub
     _LOGGER.info("[ha_test_harness] ai_task.generate_data called with data: %s", call.data)
     if stub.delay_seconds > 0:
@@ -115,12 +126,20 @@ async def ws_ai_task_set(hass: HomeAssistant, connection: ActiveConnection, msg:
     connection.send_result(msg["id"], {"set": True})
 
 
+@websocket_command({vol.Required("type"): "ha_test_harness/ai_task/get"})
+@async_response
+async def ws_ai_task_get(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Handle ha_test_harness/ai_task/get: return the recorded calls in call order."""
+    connection.send_result(msg["id"], {"calls": list(hass.data[DOMAIN]["ai_task"].calls)})
+
+
 @websocket_command({vol.Required("type"): "ha_test_harness/ai_task/reset"})
 @async_response
 async def ws_ai_task_reset(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
-    """Handle ha_test_harness/ai_task/reset: clear the stub and end waiting calls with an error, without waiting on anything."""
+    """Handle ha_test_harness/ai_task/reset: clear the stub, discard the recorded calls and end waiting calls with an error, without waiting on anything."""
     state: AiTaskState = hass.data[DOMAIN]["ai_task"]
     state.stub = AiTaskStub()
+    state.calls.clear()
     for waiter in state.waiting:
         if not waiter.done():
             waiter.set_exception(HomeAssistantError(ROLLBACK_MESSAGE))

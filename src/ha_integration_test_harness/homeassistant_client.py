@@ -4,7 +4,7 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 from datetime import time as dt_time
 from typing import Any, NoReturn, overload
@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import requests
 import websocket
 
+from . import ai_task_calls
 from .entity_builder import EntityBuilder
 from .exceptions import HomeAssistantClientError, HomeAssistantTimeoutError
 from .notifications import CLEAR_MESSAGE, describe_query, describe_recorded, matches, tag_of
@@ -56,7 +57,6 @@ class HomeAssistant:
         self._entity_original_state: dict[str, dict[str, Any] | None] = {}
         self._frozen_entities: set[str] = set()
         self._notify_stubs: set[str] = set()
-        self._ai_task_stub_declared: bool = False
         self._known_area_ids: set[str] | None = None
         self._known_floor_ids: set[str] | None = None
         self._known_label_ids: set[str] | None = None
@@ -1863,22 +1863,79 @@ class HomeAssistant:
             command["data"] = data
         if error is not None:
             command["error"] = error
-        self._ai_task_stub_declared = True  # set first: a failed declaration may still have reached Home Assistant
         self._ws_extract_result(self._ws_send_receive(command), "declare AI task stub")
 
-    def clean_up_ai_task(self) -> None:
-        """Clear the AI task stub and end the ``ai_task.generate_data`` calls still waiting on its delay.
+    def get_ai_task_calls(self, task_name: str | None = None) -> list[dict[str, Any]]:
+        """Return the ``ai_task.generate_data`` calls recorded since the test began, in call order.
 
-        This method is called automatically after each test function completes. It does nothing when the
-        test declared no stub. A failed clear is retried on the next call.
+        A call is recorded when it arrives, so a call still waiting on the stub's delay, one that test
+        rollback ends and one that ends in the stub's error are all included. The record holds what the
+        caller asked, never the stub's outcome.
+
+        Args:
+            task_name: Only return calls whose ``task_name`` equals this exactly.
+
+        Returns:
+            A list of dicts with ``task_name``, ``instructions``, ``entity_id``, ``structure`` and
+            ``attachments`` (each ``None`` when the caller did not pass it) and ``time`` (a ``datetime``
+            from Home Assistant's clock, so it follows the time machine).
+
+        Raises:
+            HomeAssistantClientError: If the WebSocket command fails.
+        """
+        response = self._ws_send_receive({"id": 1, "type": "ha_test_harness/ai_task/get"})
+        recorded = self._ws_extract_result(response, "get AI task calls")["calls"]
+        calls = [{**call, "time": datetime.fromisoformat(call["time"])} for call in recorded]
+        return [c for c in calls if task_name is None or c["task_name"] == task_name]
+
+    def assert_ai_task_called(
+        self,
+        task_name: str | None = None,
+        instructions: str | None = None,
+        instructions_containing: str | Sequence[str] | None = None,
+        entity_id: str | None = None,
+        structure: dict[str, Any] | None = None,
+        timeout: int = 5,
+    ) -> None:
+        """Assert that a matching ``ai_task.generate_data`` call was recorded at some point since the test began.
+
+        Polls every second until one recorded call matches or the timeout is reached. Only the params you
+        pass are checked, and they must all hold for the same call. To check ``attachments``, read them
+        through :meth:`get_ai_task_calls`.
+
+        Args:
+            task_name: Expected task name, matched exactly.
+            instructions: Expected instructions, matched exactly.
+            instructions_containing: A fragment, or a sequence of fragments, that must each be a substring
+                of the call's instructions.
+            entity_id: Expected AI task entity, matched exactly.
+            structure: Expected structure, as a recursive dict subset; lists inside it are compared exactly.
+            timeout: Maximum time to wait in seconds (default: 5).
+
+        Raises:
+            AssertionError: If no call matches within the timeout. The message lists every AI task call
+                recorded in the test.
+        """
+        start_time = time.time()
+        while True:
+            calls = self.get_ai_task_calls()
+            if any(ai_task_calls.matches(c, task_name, instructions, instructions_containing, entity_id, structure) for c in calls):
+                return
+            if time.time() - start_time >= timeout:
+                query = ai_task_calls.describe_query(task_name, instructions, instructions_containing, entity_id, structure)
+                raise AssertionError(f"No AI task call with {query} was made within {timeout}s.\n{ai_task_calls.describe_recorded(calls)}")
+            time.sleep(1)
+
+    def clean_up_ai_task(self) -> None:
+        """Clear the AI task stub, end the ``ai_task.generate_data`` calls still waiting on its delay and discard the recorded calls.
+
+        This method is called automatically after each test function completes. It always contacts Home
+        Assistant, because a call can be recorded without the test declaring a stub.
 
         Raises:
             HomeAssistantClientError: If the clear fails.
         """
-        if not self._ai_task_stub_declared:
-            return
         self._ws_extract_result(self._ws_send_receive({"id": 1, "type": "ha_test_harness/ai_task/reset"}), "clear AI task stub")
-        self._ai_task_stub_declared = False
 
     def ws_time_set(self, timestamp: str) -> dict[str, Any]:
         """Set the fake time to an absolute ISO 8601 timestamp via WebSocket.

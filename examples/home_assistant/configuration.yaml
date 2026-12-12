@@ -34,6 +34,8 @@ input_button:
     name: "AI task trigger"
   ai_stub_trigger:
     name: "AI task stub trigger"
+  ai_calls_trigger:
+    name: "AI task calls trigger"
   clock_coherence_delay_trigger:
     name: "Clock coherence delay trigger"
 
@@ -84,6 +86,22 @@ script:
         data:
           title: "Boiler"
           message: "Check the boiler pressure"
+
+  # Script that asks the AI for a structured reply. Used by test_ai_task_calls.py to check what the call asked.
+  example_ai_task_structured_call:
+    alias: "Example - Ask the AI for a structured reply"
+    sequence:
+      - action: ai_task.generate_data
+        response_variable: ai
+        data:
+          task_name: "Weather summary"
+          instructions: "Write a message about the weather with a hint about an umbrella"
+          structure:
+            summary:
+              description: A one-line summary
+              required: true
+              selector:
+                text:
 
   # Scripts that race an AI call against a timeout. Used by test_ai_task_stub.py.
   example_ai_task_call:
@@ -311,6 +329,20 @@ automation:
           entity_id: input_text.ai_stub_greeting_result
         data:
           value: "{{ ai_response.data }}"
+
+  # Example automation: asks the AI for a greeting when its button is pressed and ignores the answer.
+  # Used by test_ai_task_calls.py to check what the call asked; its button is reserved exclusively for that file.
+  - id: example_ai_task_calls_recording
+    alias: "Example - AI task call recording"
+    trigger:
+      - platform: state
+        entity_id: input_button.ai_calls_trigger
+    action:
+      - action: ai_task.generate_data
+        response_variable: ai_response
+        data:
+          task_name: "Doorbell greeting"
+          instructions: "Greet the visitor at the door"
 
   # Test automation: turns on light at 18:45 when sun is set.
   # Used by test_sun_override.py to verify sun condition override works.

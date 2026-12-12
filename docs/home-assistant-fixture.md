@@ -23,6 +23,8 @@ home_assistant.assert_notification_cleared(target: str, tag: str, timeout: int =
 home_assistant.assert_notification_not_sent(target: str, message: str | None = None, title: str | None = None, data: dict | None = None) -> None
 home_assistant.clean_up_notifications() -> None
 home_assistant.given_an_ai_task_response(data: Any = <default>, error: str | None = None, delay_seconds: float = 0) -> None
+home_assistant.get_ai_task_calls(task_name: str | None = None) -> list[dict]
+home_assistant.assert_ai_task_called(task_name: str | None = None, instructions: str | None = None, instructions_containing: str | Sequence[str] | None = None, entity_id: str | None = None, structure: dict | None = None, timeout: int = 5) -> None
 home_assistant.clean_up_ai_task() -> None
 ```
 
@@ -296,6 +298,7 @@ This method is called automatically by the test harness after each test function
 
 The harness provides its own `ai_task.generate_data` action. With no stub it returns `{"conversation_id": <new UUID>, "data": "Mock AI response"}` at once.
 A test changes that with an AI task stub, to test how the configuration copes with an AI call that fails or is slow.
+The harness also records every call, so a test can assert what the configuration asked the AI.
 
 ### `given_an_ai_task_response(data=<default>, error=None, delay_seconds=0)`
 
@@ -327,9 +330,40 @@ def test_falls_back_when_the_ai_fails(home_assistant):
     home_assistant.assert_notification_sent("notify.mobile_app_alice", message="Default message")
 ```
 
+### `get_ai_task_calls(task_name=None)`
+
+Returns the `ai_task.generate_data` calls recorded since the test began, in call order. Each call is recorded when it arrives, so a call still waiting on the stub's delay, one that test rollback ends and one that ends in the stub's error are all included. The record holds what the caller asked, never the stub's outcome.
+
+- **task_name**: Only return the calls with exactly this task name.
+
+Each call is a dict with `task_name`, `instructions`, `entity_id`, `structure` and `attachments` (each `None` when the caller did not pass it) and `time`, a `datetime` from Home Assistant's clock, so it follows the time machine.
+
+```python
+def test_asks_the_ai_about_the_weather(home_assistant):
+    home_assistant.call_action("script", "turn_on", {"entity_id": "script.morning_briefing"})
+
+    [call] = home_assistant.get_ai_task_calls(task_name="Weather summary")
+    assert "umbrella" in call["instructions"]
+```
+
+### `assert_ai_task_called(task_name=None, instructions=None, instructions_containing=None, entity_id=None, structure=None, timeout=5)`
+
+Asserts that a matching call was recorded at some point since the test began. Polls every second until one call matches or the timeout is reached. Only the params you pass are checked, and they must all hold for the same call.
+
+- **task_name**, **instructions**, **entity_id**: Must match exactly.
+- **instructions_containing**: A string, or a sequence of strings. Each must be a substring of the call's `instructions`.
+- **structure**: Matched as a recursive dict subset, the same way `data` matches in `assert_notification_sent()`. Lists are compared exactly.
+- **timeout**: Maximum time to wait in seconds (default: 5).
+
+Raises `AssertionError` when no call matches. The message describes the query and lists every AI task call recorded in the test. There is no `attachments` param: read them through `get_ai_task_calls()`. To check how many calls were made, use `len(home_assistant.get_ai_task_calls())`.
+
+```python
+home_assistant.assert_ai_task_called(task_name="Weather summary", instructions_containing=["message", "umbrella"], structure={"summary": {"required": True}})
+```
+
 ### `clean_up_ai_task()`
 
-Clears the AI task stub and ends every `ai_task.generate_data` call still waiting on its delay with `HomeAssistantError("AI task stub cleared by test rollback")`, so a stale response cannot reach the next test.
+Clears the AI task stub, discards the recorded AI task calls, and ends every `ai_task.generate_data` call still waiting on its delay with `HomeAssistantError("AI task stub cleared by test rollback")`, so a stale response cannot reach the next test.
 This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
 
 ## EntityBuilder

@@ -20,7 +20,9 @@ WebSocket commands exposed:
                                       (see ``notifications.py``).
   ha_test_harness/ai_task/set       - Declare the AI task stub: the outcome of every ai_task.generate_data call
                                       (see ``ai_task.py``).
-  ha_test_harness/ai_task/reset     - Clear the AI task stub and end the calls waiting on its delay.
+  ha_test_harness/ai_task/get       - Return the ai_task.generate_data calls recorded since the last reset.
+  ha_test_harness/ai_task/reset     - Clear the AI task stub, end the calls waiting on its delay and discard
+                                      the recorded calls.
 """
 
 from __future__ import annotations

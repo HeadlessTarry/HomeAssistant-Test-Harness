@@ -77,21 +77,12 @@ class TestRollback:
 
         assert len(fake_websocket.commands_of(RESET)) == 1
 
-    def test_does_nothing_when_no_stub_was_declared(self, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
-        ha_client.clean_up_ai_task()
-
-        assert fake_websocket.commands == []
-
-    def test_clears_only_once_per_declaration(self, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
-        ha_client.given_an_ai_task_response(data="x")
-
-        ha_client.clean_up_ai_task()
+    def test_clears_even_when_no_stub_was_declared_because_calls_are_recorded_regardless(self, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
         ha_client.clean_up_ai_task()
 
         assert len(fake_websocket.commands_of(RESET)) == 1
 
     def test_a_failed_clear_raises_and_is_retried_next_time(self, fake_websocket: FakeWebSocketServer, ha_client: HomeAssistant) -> None:
-        ha_client.given_an_ai_task_response(data="x")
         fake_websocket.on(RESET, reject_command)
 
         with pytest.raises(HomeAssistantClientError, match="rejected"):
