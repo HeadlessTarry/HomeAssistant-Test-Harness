@@ -817,8 +817,6 @@ def _build_sun_attrs(
     """Build sun entity attributes from override dict."""
     is_up = override.get("is_up", True)
     now = dt_util.utcnow()
-    upcoming = (now + _SUN_UPCOMING_EVENT_DELAY).isoformat()
-    following = (now + _SUN_FOLLOWING_EVENT_DELAY).isoformat()
 
     sun_attrs: dict[str, Any] = {}
     if "elevation" in override:
@@ -827,8 +825,8 @@ def _build_sun_attrs(
         sun_attrs["azimuth"] = azimuth
     else:
         sun_attrs["azimuth"] = 180.0 if is_up else 0.0
-    sun_attrs["next_rising"] = following if is_up else upcoming
-    sun_attrs["next_setting"] = upcoming if is_up else following
+    sun_attrs["next_rising"] = (now + _overridden_astral_event_delay(override, "sunrise")).isoformat()
+    sun_attrs["next_setting"] = (now + _overridden_astral_event_delay(override, "sunset")).isoformat()
 
     if additional_attrs:
         sun_attrs.update(additional_attrs)
