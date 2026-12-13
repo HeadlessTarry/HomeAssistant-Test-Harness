@@ -131,3 +131,10 @@ template:
       - name: "Template Test Sensor"
         unique_id: "template_test_sensor"
         state: "{{ 'on' if is_state('input_boolean.state_template_sensor_source', 'on') else 'off' }}"
+      # Its icon reads this.state and changes when the state is overridden, so an override
+      # re-renders the sensor and writes the template's own state back unless it is frozen.
+      # Regression cover for issue #336: used by test_template_entity_freeze.py.
+      - name: "Self Referencing Template Sensor"
+        unique_id: "self_referencing_template_sensor"
+        icon: "{{ 'mdi:check' if this.state in ['on', 'off'] else 'mdi:close' }}"
+        state: "{{ 'on' if is_state('input_boolean.state_template_sensor_source', 'on') else 'off' }}"

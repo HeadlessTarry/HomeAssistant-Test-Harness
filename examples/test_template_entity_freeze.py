@@ -65,6 +65,22 @@ class TestTemplateSensorFreeze:
         home_assistant.assert_entity_state(template_entity, "on")
 
 
+class TestSelfReferencingTemplateSensorFreeze:
+    """Tests for freezing a template sensor whose template reads its own state through ``this``."""
+
+    def test_set_state_holds_on_the_first_write(self, home_assistant: HomeAssistant) -> None:
+        """Test that one set_state() call holds on a template that re-renders when its own state changes.
+
+        Regression cover for issue #336. The state write changes the sensor's icon template result,
+        which re-renders the sensor at once, so the sensor must already be frozen when the write lands.
+        """
+        template_entity = "sensor.self_referencing_template_sensor"
+
+        home_assistant.set_state(template_entity, "overridden_value")
+
+        assert home_assistant.get_state(template_entity)["state"] == "overridden_value"
+
+
 class TestTemplateLightFreeze:
     """Tests for freezing template light entities."""
 
