@@ -33,6 +33,7 @@ import functools
 import heapq
 import logging
 import time
+from collections.abc import Callable, Hashable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -45,6 +46,7 @@ from homeassistant.components.websocket_api.decorators import async_response, we
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import discovery
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.ratelimit import KeyedRateLimit
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
@@ -98,6 +100,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     _apply_template_monkey_patch(hass)
     _apply_time_monkey_patch()
+    _apply_rate_limit_monkey_patch()
     _apply_sun_monkey_patch(hass)
     _apply_sun_helper_patches(hass)
 
@@ -236,11 +239,24 @@ def _unfreeze_sun(hass: HomeAssistant) -> None:
 _original_sun_helpers: dict[str, Any] = {}
 
 
-def _compute_overridden_astral_event(override: dict[str, Any], event: str, utc_point_in_time: datetime) -> datetime:
-    """Compute a fake astral event time based on the active sun override."""
+_SUN_UPCOMING_EVENT_DELAY = timedelta(hours=6)
+_SUN_FOLLOWING_EVENT_DELAY = timedelta(hours=18)
+
+
+def _overridden_astral_event_delay(override: dict[str, Any], event: str) -> timedelta:
+    """Delay until an astral event under the override: the upcoming one is 6h out, the other 18h, never in the past."""
     is_up = bool(override.get("is_up", True))
-    is_future = (event == "sunset") == is_up
-    return utc_point_in_time + timedelta(hours=6) if is_future else utc_point_in_time - timedelta(hours=6)
+    is_upcoming = (event == "sunset") == is_up
+    return _SUN_UPCOMING_EVENT_DELAY if is_upcoming else _SUN_FOLLOWING_EVENT_DELAY
+
+
+def _compute_overridden_astral_event(override: dict[str, Any], event: str, utc_point_in_time: datetime, offset: timedelta | None = None) -> datetime:
+    """Compute a fake astral event time, always after ``utc_point_in_time``, based on the active sun override.
+
+    Home Assistant sun triggers reschedule from this value, so a time in the past would fire at once and loop.
+    The offset is added the way the real ``get_astral_event_next`` applies it.
+    """
+    return utc_point_in_time + _overridden_astral_event_delay(override, event) + (offset or timedelta())
 
 
 def _apply_sun_helper_patches(hass: HomeAssistant) -> None:
@@ -288,7 +304,7 @@ def _apply_sun_helper_patches(hass: HomeAssistant) -> None:
         if override is not None:
             if utc_point_in_time is None:
                 utc_point_in_time = dt_util.utcnow()
-            return _compute_overridden_astral_event(override, event, utc_point_in_time)
+            return _compute_overridden_astral_event(override, event, utc_point_in_time, offset)
         from typing import cast
 
         return cast(datetime, _original_sun_helpers["get_astral_event_next"](hass_obj, event, utc_point_in_time, offset))
@@ -369,6 +385,42 @@ def _apply_time_monkey_patch() -> None:
     event_helpers.time_tracker_timestamp = _fake_time
 
     _LOGGER.info("[ha_test_harness] Monkey-patched HA time functions for frozen time control")
+
+
+def _apply_rate_limit_monkey_patch() -> None:
+    """Let a rate-limited template replay schedule a new timer when the fake clock has not moved.
+
+    A template that iterates a domain re-renders at most once a second. A render that
+    hits the limit schedules a replay with loop.call_later, so the replay fires after one
+    second of the event loop's real clock. KeyedRateLimit removes a timer from
+    ``_rate_limit_timers`` only when a later render cancels it, so the fired timer stays
+    in that dict. In Home Assistant the fake clock has moved past the limit by the time the
+    replay fires. Under a frozen fake clock it has not: the replay is deferred again, sees a
+    timer for its key and schedules nothing. While the dead timer stays in the dict, the
+    tracker stops listening to the whole domain, so the template never re-renders.
+
+    The patch drops a timer whose deadline has passed before Home Assistant checks the key.
+    The deferred replay then schedules a new timer. That timer fires again after one real
+    second, or sooner when _advance_scheduled_timers moves it with the fake clock.
+    """
+    original_schedule_action = KeyedRateLimit.async_schedule_action
+
+    @callback
+    def _patched_schedule_action[*Ts](
+        self: KeyedRateLimit,
+        key: Hashable,
+        rate_limit: float | None,
+        now: float,
+        action: Callable[[*Ts], None],
+        *args: *Ts,
+    ) -> float | None:
+        timer = self._rate_limit_timers.get(key)
+        if timer is not None and timer.when() <= self.hass.loop.time():
+            del self._rate_limit_timers[key]
+        return original_schedule_action(self, key, rate_limit, now, action, *args)
+
+    KeyedRateLimit.async_schedule_action = _patched_schedule_action  # type: ignore[method-assign]
+    _LOGGER.info("[ha_test_harness] Monkey-patched KeyedRateLimit.async_schedule_action for frozen-clock replays")
 
 
 def _is_home_assistant_timer(handle: asyncio.TimerHandle) -> bool:
@@ -804,8 +856,6 @@ def _build_sun_attrs(
     """Build sun entity attributes from override dict."""
     is_up = override.get("is_up", True)
     now = dt_util.utcnow()
-    past = (now - timedelta(hours=6)).isoformat()
-    future = (now + timedelta(hours=6)).isoformat()
 
     sun_attrs: dict[str, Any] = {}
     if "elevation" in override:
@@ -814,8 +864,8 @@ def _build_sun_attrs(
         sun_attrs["azimuth"] = azimuth
     else:
         sun_attrs["azimuth"] = 180.0 if is_up else 0.0
-    sun_attrs["next_rising"] = past if is_up else future
-    sun_attrs["next_setting"] = future if is_up else past
+    sun_attrs["next_rising"] = (now + _overridden_astral_event_delay(override, "sunrise")).isoformat()
+    sun_attrs["next_setting"] = (now + _overridden_astral_event_delay(override, "sunset")).isoformat()
 
     if additional_attrs:
         sun_attrs.update(additional_attrs)

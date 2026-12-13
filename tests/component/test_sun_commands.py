@@ -1,8 +1,13 @@
 """The sun/override and sun/restore commands."""
 
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from homeassistant.core import State
+from homeassistant.helpers import sun as sun_helpers
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from .conftest import ComponentHarness
 
@@ -82,3 +87,58 @@ def test_restore_without_the_sun_integration_still_succeeds(component: Component
     reply = component.command("ha_test_harness/sun/restore")
 
     assert reply["success"] is True
+
+
+UPCOMING_AFTER_NOW = timedelta(hours=6)
+FOLLOWING_AFTER_NOW = timedelta(hours=18)
+POINT_IN_TIME = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+
+
+def overridden_event(component: ComponentHarness, *, is_up: bool, event: str, offset: timedelta | None = None) -> datetime:
+    compute: Callable[..., datetime] = component.component._compute_overridden_astral_event
+    return compute({"is_up": is_up}, event, POINT_IN_TIME, offset)
+
+
+@pytest.mark.parametrize("is_up", [True, False])
+@pytest.mark.parametrize("event", ["sunrise", "sunset"])
+def test_overridden_astral_event_is_always_in_the_future(component: ComponentHarness, event: str, is_up: bool) -> None:
+    assert overridden_event(component, is_up=is_up, event=event) > POINT_IN_TIME
+
+
+@pytest.mark.parametrize(
+    ("is_up", "upcoming", "following"),
+    [(True, "sunset", "sunrise"), (False, "sunrise", "sunset")],
+)
+def test_overridden_upcoming_event_is_six_hours_out_and_the_other_eighteen(component: ComponentHarness, is_up: bool, upcoming: str, following: str) -> None:
+    assert overridden_event(component, is_up=is_up, event=upcoming) == POINT_IN_TIME + UPCOMING_AFTER_NOW
+    assert overridden_event(component, is_up=is_up, event=following) == POINT_IN_TIME + FOLLOWING_AFTER_NOW
+
+
+@pytest.mark.parametrize("offset", [timedelta(minutes=30), timedelta(minutes=-30)])
+@pytest.mark.parametrize("is_up", [True, False])
+@pytest.mark.parametrize("event", ["sunrise", "sunset"])
+def test_overridden_astral_event_shifts_by_the_offset(component: ComponentHarness, event: str, is_up: bool, offset: timedelta) -> None:
+    unshifted = overridden_event(component, is_up=is_up, event=event)
+
+    assert overridden_event(component, is_up=is_up, event=event, offset=offset) == unshifted + offset
+
+
+@pytest.mark.parametrize("first", ["below_horizon", "above_horizon"])
+def test_override_leaves_both_next_events_in_the_future(sun_component: ComponentHarness, first: str) -> None:
+    second = "above_horizon" if first == "below_horizon" else "below_horizon"
+    for state in (first, second):
+        sun_component.command("ha_test_harness/sun/override", state=state)
+        attributes = sun_state(sun_component).attributes
+        now = dt_util.utcnow()
+
+        assert datetime.fromisoformat(attributes["next_rising"]) > now
+        assert datetime.fromisoformat(attributes["next_setting"]) > now
+
+
+def test_patched_get_astral_event_next_passes_the_offset_through_while_overridden(sun_component: ComponentHarness) -> None:
+    sun_component.command("ha_test_harness/sun/override", state="above_horizon")
+    offset = timedelta(minutes=15)
+
+    shifted = sun_helpers.get_astral_event_next(sun_component.hass, "sunset", POINT_IN_TIME, offset)
+
+    assert shifted == POINT_IN_TIME + UPCOMING_AFTER_NOW + offset
