@@ -293,6 +293,7 @@ automation:
 
   # Regression cover for issue #334: a template trigger that iterates a whole domain,
   # which Home Assistant rate-limits to one render per second.
+  # Used by test_rate_limit_replay.py.
   - id: rate_limit_replay_doorbell
     alias: "Rate limit replay - Doorbell"
     mode: single
