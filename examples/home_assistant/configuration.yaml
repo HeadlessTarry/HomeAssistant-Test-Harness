@@ -291,6 +291,22 @@ automation:
         target:
           entity_id: light.clock_coherence_time_light
 
+  # Regression cover for issue #334: a template trigger that iterates a whole domain,
+  # which Home Assistant rate-limits to one render per second.
+  - id: rate_limit_replay_doorbell
+    alias: "Rate limit replay - Doorbell"
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ states.binary_sensor | map(attribute='entity_id')
+             | select('in', label_entities('rate_limit_replay'))
+             | select('is_state', 'on') | list | count > 0 }}
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.rate_limit_replay_chime
+
   # Test automation: calls ai_task.generate_data and stores the response in a variable,
   # then uses that variable to set a sensor state. Used by test_ai_task.py to verify
   # that ai_task.generate_data works correctly with response_variable in automations.

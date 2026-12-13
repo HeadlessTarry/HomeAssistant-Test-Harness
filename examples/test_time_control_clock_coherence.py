@@ -7,11 +7,8 @@ a real one and behaves as though hours have passed when they have not.
 These are regression tests for issue #178, where a partially applied time offset made
 automations fire the instant time moved and left pending delays firing early.
 
-Not covered here: HA's rate limiting of templates that iterate a whole domain, which
-the same clock mismatch stalled indefinitely. Exercising it requires a re-render to be
-deferred, and whether HA defers a given re-render - and whether it then re-installs the
-domain listener - is not deterministic under compressed time. A test for it failed
-roughly one run in twelve, so the downstream suite covers that path instead.
+HA's rate limiting of templates that iterate a whole domain is covered by
+test_rate_limit_replay.py instead.
 
 Run with: pytest examples/test_time_control_clock_coherence.py -v
 """
