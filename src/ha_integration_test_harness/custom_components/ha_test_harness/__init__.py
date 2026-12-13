@@ -236,11 +236,24 @@ def _unfreeze_sun(hass: HomeAssistant) -> None:
 _original_sun_helpers: dict[str, Any] = {}
 
 
-def _compute_overridden_astral_event(override: dict[str, Any], event: str, utc_point_in_time: datetime) -> datetime:
-    """Compute a fake astral event time based on the active sun override."""
+_SUN_UPCOMING_EVENT_DELAY = timedelta(hours=6)
+_SUN_FOLLOWING_EVENT_DELAY = timedelta(hours=18)
+
+
+def _overridden_astral_event_delay(override: dict[str, Any], event: str) -> timedelta:
+    """Delay until an astral event under the override: the upcoming one is 6h out, the other 18h, never in the past."""
     is_up = bool(override.get("is_up", True))
-    is_future = (event == "sunset") == is_up
-    return utc_point_in_time + timedelta(hours=6) if is_future else utc_point_in_time - timedelta(hours=6)
+    is_upcoming = (event == "sunset") == is_up
+    return _SUN_UPCOMING_EVENT_DELAY if is_upcoming else _SUN_FOLLOWING_EVENT_DELAY
+
+
+def _compute_overridden_astral_event(override: dict[str, Any], event: str, utc_point_in_time: datetime, offset: timedelta | None = None) -> datetime:
+    """Compute a fake astral event time, always after ``utc_point_in_time``, based on the active sun override.
+
+    Home Assistant sun triggers reschedule from this value, so a time in the past would fire at once and loop.
+    The offset is added the way the real ``get_astral_event_next`` applies it.
+    """
+    return utc_point_in_time + _overridden_astral_event_delay(override, event) + (offset or timedelta())
 
 
 def _apply_sun_helper_patches(hass: HomeAssistant) -> None:
@@ -288,7 +301,7 @@ def _apply_sun_helper_patches(hass: HomeAssistant) -> None:
         if override is not None:
             if utc_point_in_time is None:
                 utc_point_in_time = dt_util.utcnow()
-            return _compute_overridden_astral_event(override, event, utc_point_in_time)
+            return _compute_overridden_astral_event(override, event, utc_point_in_time, offset)
         from typing import cast
 
         return cast(datetime, _original_sun_helpers["get_astral_event_next"](hass_obj, event, utc_point_in_time, offset))
@@ -804,8 +817,8 @@ def _build_sun_attrs(
     """Build sun entity attributes from override dict."""
     is_up = override.get("is_up", True)
     now = dt_util.utcnow()
-    past = (now - timedelta(hours=6)).isoformat()
-    future = (now + timedelta(hours=6)).isoformat()
+    upcoming = (now + _SUN_UPCOMING_EVENT_DELAY).isoformat()
+    following = (now + _SUN_FOLLOWING_EVENT_DELAY).isoformat()
 
     sun_attrs: dict[str, Any] = {}
     if "elevation" in override:
@@ -814,8 +827,8 @@ def _build_sun_attrs(
         sun_attrs["azimuth"] = azimuth
     else:
         sun_attrs["azimuth"] = 180.0 if is_up else 0.0
-    sun_attrs["next_rising"] = past if is_up else future
-    sun_attrs["next_setting"] = future if is_up else past
+    sun_attrs["next_rising"] = following if is_up else upcoming
+    sun_attrs["next_setting"] = upcoming if is_up else following
 
     if additional_attrs:
         sun_attrs.update(additional_attrs)
