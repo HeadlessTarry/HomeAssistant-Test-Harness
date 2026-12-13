@@ -30,6 +30,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity as entity_helpers
 from homeassistant.helpers import event as event_helpers
 from homeassistant.helpers import sun as sun_helpers
+from homeassistant.helpers.ratelimit import KeyedRateLimit
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
@@ -47,6 +48,7 @@ _PATCHED_ATTRIBUTES: list[tuple[Any, str]] = [
     (event_helpers, "time_tracker_utcnow"),
     (event_helpers, "time_tracker_timestamp"),
     (TemplateEntity, "_handle_results"),
+    (KeyedRateLimit, "async_schedule_action"),
     (Sun, "_async_write_ha_state"),
     (sun_helpers, "is_up"),
     (sun_helpers, "get_astral_event_next"),
