@@ -151,7 +151,7 @@ class HomeAssistant:
             entity_id: The entity ID to update.
             state: The state value to set.
             attributes: Optional dictionary of attributes to set.
-            _freeze: Whether to freeze the entity after applying state (internal use only).
+            _freeze: Whether to freeze the entity before applying state (internal use only).
 
         Raises:
             HomeAssistantTimeoutError: If the request times out.
@@ -174,6 +174,11 @@ class HomeAssistant:
                 raise HomeAssistantClientError(f"Failed to set state for entity {entity_id} via ha_test_harness: {response}")
             return
 
+        # Freeze before writing: the write can re-render a template that reads its own state,
+        # and that render would overwrite the write if the entity were not frozen yet.
+        if _freeze:
+            self._freeze_entity(entity_id)
+
         url = f"{self._base_url}/api/states/{entity_id}"
         headers = {"Authorization": f"Bearer {self._access_token}"}
         body: dict[str, Any] = {"state": state}
@@ -185,9 +190,6 @@ class HomeAssistant:
             response_http.raise_for_status()
         except requests.RequestException as e:
             self._handle_http_error(e, "POST", url)
-
-        if _freeze:
-            self._freeze_entity(entity_id)
 
     def get_state(self, entity_id: str) -> dict[str, Any] | None:
         """Get the state of an entity from Home Assistant.
