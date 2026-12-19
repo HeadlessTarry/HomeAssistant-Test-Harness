@@ -267,6 +267,19 @@ def test_automation_sequence(home_assistant, time_machine):
     # ... test logic ...
 ```
 
+### Network Waits and Real-Clock Sleeps May Outlive a Time Jump
+
+A time method returns when Home Assistant's pending work goes idle, or after 2 seconds at the latest. An automation asleep in a `delay:` or a wait counts as idle, so it does not hold the call up ([ADR 0010](adr/0010-websocket-time-control.md) describes the check).
+
+Work that is waiting on a network reply or a real-clock sleep can look the same as a sleeping automation, and so can an executor job that an integration starts directly with `loop.run_in_executor`. The time method may return before that work finishes. Poll for its effects instead of reading them at once:
+
+```python
+time_machine.fast_forward(timedelta(minutes=5))
+
+# The automation calls a slow web service before it turns the light on
+home_assistant.assert_entity_state("light.porch", "on", timeout=10)
+```
+
 ### Real-Time Services May Behave Differently
 
 Some Home Assistant integrations rely on real-time APIs (e.g., weather services, sun position

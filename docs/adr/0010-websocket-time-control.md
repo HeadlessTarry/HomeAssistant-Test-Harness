@@ -124,11 +124,45 @@ Its delay can only elapse when fake time advances again, which cannot happen
 while the handler is still holding the connection that would deliver the next
 time command — so it deadlocks until the client's socket times out.
 
-The wait is therefore bounded. Cancelling `async_block_till_done()` only abandons
-its `asyncio.wait`; the tasks themselves keep running.
+The handler replies when the pending work goes idle. It polls every 10ms until
+all of these are true:
 
-**Rationale:** Preserves the common case (let automations finish before replying)
-while returning promptly when something is deliberately asleep.
+- the set of tracked tasks has stayed the same for five polls, so none is
+  starting or finishing;
+- the event loop has no callbacks ready to run;
+- no executor job known to Home Assistant is in flight.
+
+With no tracked task, no executor job and no ready callback, it drains with
+`hass.async_block_till_done()` and replies at once. The whole wait has a ceiling
+of 2 seconds. Work that is still busy then is left running and the command
+succeeds, with a debug log. Sleeping tasks are never cancelled.
+
+The check reads three private internals:
+
+- `hass._tasks`, the tracked work;
+- `hass._background_tasks`, where Home Assistant files an executor job that a task
+  starts in its first step, before the task itself is tracked;
+- `loop._ready`, the callbacks due to run.
+
+An entry in either set that is not an `asyncio.Task` is an executor job. If any of
+the three attributes is missing, the handler logs a warning and waits for
+`async_block_till_done()` under the same ceiling. Cancelling that call only
+abandons its `asyncio.wait`; the tasks keep running.
+
+**Accepted limitation:** a tracked task that waits on a network reply, a
+real-clock sleep, or an executor job started directly with `loop.run_in_executor`
+can look the same as a sleeping automation. The command may reply before that
+work finishes. The harness does not try to detect it; tests poll for the effects.
+
+**Alternatives considered:**
+
+- **Wait for the whole ceiling whenever a task is pending**: every time jump made
+  while an automation is asleep costs 2 seconds.
+- **Shorten the ceiling**: a fixed short limit can reply while work is still
+  running on a slow runner.
+
+**Rationale:** Automations that can run to completion finish before the reply, and
+a sleeping automation does not delay it.
 
 ### Remove defensive stabilization
 
@@ -182,6 +216,7 @@ deterministic test execution.
 - **Negative:**
   - Requires patching HA internal functions (brittle to HA version changes)
   - `loop._scheduled` and `TimerHandle._when` are CPython implementation details (may change)
+  - `hass._tasks`, `hass._background_tasks` and `loop._ready` are private Home Assistant and CPython details (may change)
   - `time.time()` is patched process-wide, so any library in the HA process sees fake wall-clock time
   - Time offset is per-process (AppDaemon still uses real time) — obsolete: AppDaemon removed by [0012-drop-appdaemon](0012-drop-appdaemon.md)
   - Moving the clock backwards leaves HA's recurring time listeners armed in the future
