@@ -162,7 +162,7 @@ work finishes. The harness does not try to detect it; tests poll for the effects
   running on a slow runner.
 
 **Rationale:** Automations that can run to completion finish before the reply, and
-a sleeping automation no longer delays it.
+a sleeping automation does not delay it.
 
 ### Remove defensive stabilization
 
@@ -216,6 +216,7 @@ deterministic test execution.
 - **Negative:**
   - Requires patching HA internal functions (brittle to HA version changes)
   - `loop._scheduled` and `TimerHandle._when` are CPython implementation details (may change)
+  - `hass._tasks`, `hass._background_tasks` and `loop._ready` are private Home Assistant and CPython details (may change)
   - `time.time()` is patched process-wide, so any library in the HA process sees fake wall-clock time
   - Time offset is per-process (AppDaemon still uses real time) — obsolete: AppDaemon removed by [0012-drop-appdaemon](0012-drop-appdaemon.md)
   - Moving the clock backwards leaves HA's recurring time listeners armed in the future

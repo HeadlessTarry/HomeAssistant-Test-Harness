@@ -4,7 +4,9 @@ import asyncio
 import logging
 import threading
 import time
+from collections.abc import Callable, Coroutine
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from homeassistant.setup import async_setup_component
@@ -78,6 +80,34 @@ def test_an_executor_job_started_outside_a_task_finishes_before_the_reply(compon
     assert finished == [True]
 
 
+def hass_stub(block_till_done: Callable[[], Coroutine[Any, Any, None]]) -> SimpleNamespace:
+    """The parts of Home Assistant the settle reads, with nothing pending."""
+    return SimpleNamespace(_tasks=set(), _background_tasks=set(), loop=SimpleNamespace(_ready=[]), async_block_till_done=block_till_done)
+
+
+def test_with_nothing_pending_the_settle_still_drains(component: ComponentHarness) -> None:
+    drained: list[bool] = []
+
+    async def block_till_done() -> None:
+        drained.append(True)
+
+    component.run(component.component._settle_after_time_change(hass_stub(block_till_done)))
+
+    assert drained == [True]
+
+
+def test_the_wait_without_the_idle_check_is_bounded(component: ComponentHarness, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(component.component, "_SETTLE_TIMEOUT", 0.05)
+
+    async def never_done() -> None:
+        await asyncio.Event().wait()
+
+    hass = hass_stub(never_done)
+    del hass.loop._ready
+
+    component.run(asyncio.wait_for(component.component._settle_after_time_change(hass), 1))
+
+
 @pytest.mark.parametrize("missing", ["_tasks", "_background_tasks", "_ready"])
 def test_without_a_private_attribute_the_settle_warns_and_waits_for_all_tasks(component: ComponentHarness, caplog: pytest.LogCaptureFixture, missing: str) -> None:
     drained: list[bool] = []
@@ -85,7 +115,7 @@ def test_without_a_private_attribute_the_settle_warns_and_waits_for_all_tasks(co
     async def block_till_done() -> None:
         drained.append(True)
 
-    hass = SimpleNamespace(_tasks=set(), _background_tasks=set(), loop=SimpleNamespace(_ready=[]), async_block_till_done=block_till_done)
+    hass = hass_stub(block_till_done)
     delattr(hass.loop if missing == "_ready" else hass, missing)
 
     component.run(component.component._settle_after_time_change(hass))
@@ -131,7 +161,7 @@ def test_a_chain_of_follow_on_tasks_finishes_before_the_reply(component: Compone
         for _ in range(3):
             await asyncio.sleep(0)
         finished.append(number)
-        if number < 20:
+        if number < 500:  # long enough to outlast several polls
             component.hass.async_create_task(link(number + 1))
 
     async def start() -> None:
@@ -141,4 +171,4 @@ def test_a_chain_of_follow_on_tasks_finishes_before_the_reply(component: Compone
 
     advance_and_time_the_reply(component)
 
-    assert finished == list(range(1, 21))
+    assert finished == list(range(1, 501))
