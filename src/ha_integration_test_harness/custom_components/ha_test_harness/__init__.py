@@ -31,6 +31,7 @@ import asyncio
 import contextlib
 import functools
 import heapq
+import itertools
 import logging
 import time
 from collections.abc import Callable, Hashable
@@ -66,7 +67,9 @@ from .notifications import async_setup_notifications
 DOMAIN = "ha_test_harness"
 SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel"]
 _PLATFORM_READY_TIMEOUT = 30  # seconds to wait for a platform callback to be registered
-_SETTLE_TIMEOUT = 2  # seconds to let a time change take effect before replying
+_SETTLE_TIMEOUT = 2  # most seconds to let a time change take effect before replying
+_SETTLE_POLL_INTERVAL = 0.01  # seconds between checks for idle work
+_SETTLE_QUIET_POLLS = 5  # unchanged checks in a row before tracked tasks count as asleep
 _SUN_ENTITY_ID = "sun.sun"
 
 _LOGGER = logging.getLogger(__name__)
@@ -495,25 +498,67 @@ def _advance_scheduled_timers(hass: HomeAssistant, delta_seconds: float) -> int:
     return advanced
 
 
+def _has_idle_check_internals(hass: HomeAssistant) -> bool:
+    """Return True if the private attributes the idle check reads all exist."""
+    return hasattr(hass, "_tasks") and hasattr(hass, "_background_tasks") and hasattr(hass.loop, "_ready")
+
+
+async def _wait_until_idle(hass: HomeAssistant) -> None:
+    """Return once nothing can make progress until fake time moves again.
+
+    The check reads three private internals: hass._tasks (tracked work), hass._background_tasks
+    and loop._ready (callbacks due to run). An entry in either set that is not an asyncio.Task is
+    an executor job in flight. Home Assistant files a job under _background_tasks when a task
+    starts it in its first step, before the task itself is tracked, so both sets are checked.
+
+    With no tracked task and no job, async_block_till_done drains what is left. With tracked
+    tasks, they are idle once they have stayed the same for several polls with the loop quiet:
+    they are asleep on something only a later command can provide.
+    """
+    quiet_polls = 0
+    previous: frozenset[int] = frozenset()
+    while quiet_polls < _SETTLE_QUIET_POLLS:
+        await asyncio.sleep(_SETTLE_POLL_INTERVAL)
+        tracked = hass._tasks
+        busy = bool(hass.loop._ready) or any(  # type: ignore[attr-defined]
+            not isinstance(work, asyncio.Task) for work in itertools.chain(tracked, hass._background_tasks)
+        )
+        if not tracked and not busy:
+            await hass.async_block_till_done()
+            return
+        pending = frozenset(id(task) for task in tracked)
+        quiet_polls = 0 if busy or pending != previous else quiet_polls + 1
+        previous = pending
+
+
 async def _settle_after_time_change(hass: HomeAssistant) -> None:
     """Let the effects of a time change land, without waiting on sleeping automations.
 
     hass.async_block_till_done() waits for every tracked task to finish. An automation
     part-way through a ``delay:`` step is such a task, and its delay can only elapse
     when fake time advances again - which cannot happen while this handler is still
-    holding the connection that would deliver the next time command. Waiting
-    unconditionally therefore deadlocks until the client's socket times out.
+    holding the connection that would deliver the next time command. So the handler
+    replies as soon as the pending work goes idle (see _wait_until_idle), and after
+    _SETTLE_TIMEOUT at the latest. Sleeping tasks are left running.
 
-    Bounding the wait keeps the common case (let automations run to completion before
-    replying) while returning promptly when something is deliberately asleep.
-    Cancelling async_block_till_done only abandons its asyncio.wait; the tasks
-    themselves are left running.
+    A task waiting on a network reply, a real-clock sleep, or a job started directly
+    with loop.run_in_executor looks the same as a sleeping automation, so the reply
+    may come before it finishes.
+
+    Without the private attributes the idle check reads, the wait is a bounded
+    async_block_till_done(), whose cancellation leaves the tasks running.
     """
+    can_check_idle = _has_idle_check_internals(hass)
+    if not can_check_idle:
+        _LOGGER.warning("[ha_test_harness] Cannot check for idle work; waiting up to %ss for all tasks instead", _SETTLE_TIMEOUT)
     try:
         async with asyncio.timeout(_SETTLE_TIMEOUT):
-            await hass.async_block_till_done()
+            if can_check_idle:
+                await _wait_until_idle(hass)
+            else:
+                await hass.async_block_till_done()
     except TimeoutError:
-        _LOGGER.debug("[ha_test_harness] Tasks still pending %ss after time change; replying anyway", _SETTLE_TIMEOUT)
+        _LOGGER.debug("[ha_test_harness] Work still pending %ss after time change; replying anyway", _SETTLE_TIMEOUT)
 
 
 def _create_virtual_entity(domain: str, unique_id: str, entity_id: str, state: str, attributes: dict[str, Any]) -> Any:
