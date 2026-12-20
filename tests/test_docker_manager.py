@@ -16,7 +16,7 @@ import requests
 
 from ha_integration_test_harness.docker_manager import DockerComposeManager
 from ha_integration_test_harness.exceptions import DockerError, PersistentEntityError
-from tests.fakes import HA_CONTAINER_ID, HA_CONTAINER_NAME, FakeDockerCli, compose_ps_line
+from tests.fakes import HA_CONTAINER_ID, HA_CONTAINER_NAME, FakeDockerCli, compose_ps_line, proxy_ps_line
 
 
 @pytest.fixture
@@ -57,6 +57,22 @@ class TestStart:
 
         assert docker_cli.compose_calls()[0] == ["docker", "compose", "up", "-d", "--wait"]
         assert manager.get_home_assistant_url() == "http://localhost:49153"
+
+    def test_the_home_assistant_url_is_the_port_published_by_the_proxy_not_by_home_assistant(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on_compose("ps", stdout=compose_ps_line(Ports="0.0.0.0:1111->8123/tcp") + proxy_ps_line(Ports="0.0.0.0:2222->8123/tcp"))
+        manager = DockerComposeManager()
+
+        manager.start()
+
+        assert manager.get_home_assistant_url() == "http://localhost:2222"
+
+    def test_a_project_without_the_proxy_has_no_home_assistant_url(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on_compose("ps", stdout=compose_ps_line())
+        manager = DockerComposeManager()
+        manager.start()
+
+        with pytest.raises(DockerError, match="Home Assistant container not found"):
+            manager.get_home_assistant_url()
 
     def test_mounts_a_staged_copy_of_the_configuration_with_the_harness_component(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
         (ha_config_root / "automations.yaml").write_text("[]\n")
@@ -567,14 +583,26 @@ class TestDiagnostics:
 class TestDiagnosticsCollectors:
     """Each diagnostic section, observed through ``get_container_diagnostics`` with only Docker and HTTP faked."""
 
-    def test_inspects_the_network_of_the_compose_project(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+    def test_inspects_every_network_the_compose_project_uses(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
         project = next(call[3] for call in docker_cli.calls if call[:3] == ["docker", "compose", "-p"])
 
         diagnostics = started.get_container_diagnostics()
 
-        assert ["docker", "network", "inspect", f"{project}_default"] in docker_cli.calls
+        assert ["docker", "network", "ls", "--filter", f"label=com.docker.compose.project={project}", "--format", "{{.Name}}"] in docker_cli.calls
+        assert ["docker", "network", "inspect", "run_default"] in docker_cli.calls
+        assert ["docker", "network", "inspect", "run_isolated"] in docker_cli.calls
         assert "DOCKER NETWORK STATE" in diagnostics
         assert "run_default" in diagnostics
+
+    def test_a_project_without_networks_is_reported(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "network", "ls", stdout="\n")
+
+        assert "No Docker networks found for the compose project" in started.get_container_diagnostics()
+
+    def test_a_failing_network_listing_is_reported(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
+        docker_cli.on("docker", "network", "ls", stderr="daemon unhappy", returncode=1)
+
+        assert "Failed to inspect Docker network: daemon unhappy" in started.get_container_diagnostics()
 
     def test_a_failing_network_inspect_is_reported(self, started: DockerComposeManager, docker_cli: FakeDockerCli) -> None:
         docker_cli.on("docker", "network", "inspect", stderr="network not found", returncode=1)
