@@ -33,6 +33,7 @@ import functools
 import heapq
 import itertools
 import logging
+import math
 import time
 from collections.abc import Callable, Hashable
 from datetime import UTC, datetime, timedelta
@@ -351,6 +352,14 @@ def _apply_time_monkey_patch() -> None:
         datetime.now() rather than time.time()
       - homeassistant.helpers.event.time_tracker_utcnow / time_tracker_timestamp
 
+    time_tracker_timestamp is the one route that does not report the fake clock as it is.
+    It reports the last representable instant of the current fake second, because it is
+    what Home Assistant's early-fire guard compares a deadline against. Home Assistant arms
+    many callbacks at a random fraction of a second, and the fake clock is frozen at a
+    whole second, so with the exact value a callback armed at S + 0.27 re-arms forever
+    once the clock reaches S. Reaching any moment of a second reaches all of it. A
+    deadline at exactly S + 1 still waits, because the reported instant is just under it.
+
     Patching time.time covers the first group process-wide, including modules we have
     not had to name. Aliases bound at import time are re-pointed individually, and the
     datetime-based helpers are replaced separately because datetime.now() is
@@ -380,12 +389,15 @@ def _apply_time_monkey_patch() -> None:
             time_zone = dt_util_module.DEFAULT_TIME_ZONE
         return _fake_utcnow().astimezone(time_zone)
 
+    def _fake_tracker_timestamp() -> float:
+        return _last_instant_of_second(_fake_time())
+
     time.time = _fake_time
     entity_helpers.timer = _fake_time
     dt_util.utcnow = _fake_utcnow  # type: ignore[assignment]
     dt_util.now = _fake_now
     event_helpers.time_tracker_utcnow = _fake_utcnow  # type: ignore[assignment]
-    event_helpers.time_tracker_timestamp = _fake_time
+    event_helpers.time_tracker_timestamp = _fake_tracker_timestamp
 
     _LOGGER.info("[ha_test_harness] Monkey-patched HA time functions for frozen time control")
 
@@ -424,6 +436,14 @@ def _apply_rate_limit_monkey_patch() -> None:
 
     KeyedRateLimit.async_schedule_action = _patched_schedule_action  # type: ignore[method-assign]
     _LOGGER.info("[ha_test_harness] Monkey-patched KeyedRateLimit.async_schedule_action for frozen-clock replays")
+
+
+_END_OF_SECOND_MARGIN = 0.05  # seconds; see _make_timers_due_within_current_second
+
+
+def _last_instant_of_second(timestamp: float) -> float:
+    """Return the last representable instant of the second containing the timestamp, just under the next second."""
+    return math.nextafter(math.floor(timestamp) + 1, -math.inf)
 
 
 def _is_home_assistant_timer(handle: asyncio.TimerHandle) -> bool:
@@ -480,22 +500,44 @@ def _advance_scheduled_timers(hass: HomeAssistant, delta_seconds: float) -> int:
     if not hasattr(loop, "_scheduled"):
         _LOGGER.warning("[ha_test_harness] Event loop does not have _scheduled attribute; cannot advance timers")
         return 0
-    if delta_seconds <= 0:
-        return 0
+
+    home_assistant_timers = [handle for handle in loop._scheduled if isinstance(handle, asyncio.TimerHandle) and not handle.cancelled() and _is_home_assistant_timer(handle)]
 
     advanced = 0
-    for handle in loop._scheduled:
-        if not isinstance(handle, asyncio.TimerHandle) or handle.cancelled():
-            continue
-        if not _is_home_assistant_timer(handle):
-            continue
-        handle._when -= delta_seconds  # type: ignore[attr-defined]
-        advanced += 1
+    if delta_seconds > 0:
+        for handle in home_assistant_timers:
+            handle._when -= delta_seconds  # type: ignore[attr-defined]
+            advanced += 1
 
-    if advanced:
+    brought_forward = _make_timers_due_within_current_second(loop, home_assistant_timers)
+    if advanced or brought_forward:
         heapq.heapify(loop._scheduled)
 
     return advanced
+
+
+def _make_timers_due_within_current_second(loop: asyncio.AbstractEventLoop, home_assistant_timers: list[asyncio.TimerHandle]) -> bool:
+    """Make due now every Home Assistant timer whose deadline falls inside the current fake second.
+
+    Reaching any moment of a second reaches all of it, so a timer Home Assistant armed for
+    a fraction of that second goes off now. A deadline at S + 1 or later is left alone.
+
+    Deadlines are loop times measured from when each timer was scheduled, and the loop's
+    clock keeps running while the fake clock is frozen. A timer set for exactly S + 1
+    therefore looks a few milliseconds early by the time a command reaches second S, so
+    the last _END_OF_SECOND_MARGIN seconds of the second are not treated as in it. The
+    margin sits below the 50 ms floor of the random offset Home Assistant gives time triggers.
+    Returns True when a deadline moved, so the caller re-heapifies the scheduler.
+    """
+    now = loop.time()
+    fake_now = hass_wrapper.get_fake_time()
+    end_of_second = now + (math.floor(fake_now) + 1 - fake_now)
+    brought_forward = False
+    for handle in home_assistant_timers:
+        if now < handle.when() < end_of_second - _END_OF_SECOND_MARGIN:
+            handle._when = now  # type: ignore[attr-defined]
+            brought_forward = True
+    return brought_forward
 
 
 def _has_idle_check_internals(hass: HomeAssistant) -> bool:

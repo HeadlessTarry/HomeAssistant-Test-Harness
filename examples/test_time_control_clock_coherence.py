@@ -13,7 +13,7 @@ test_rate_limit_replay.py instead.
 Run with: pytest examples/test_time_control_clock_coherence.py -v
 """
 
-from datetime import timedelta
+from datetime import time, timedelta
 
 from ha_integration_test_harness import HomeAssistant, TimeMachine
 
@@ -112,7 +112,7 @@ class TestScheduledCallbacksFollowFakeTime:
         """An automation with `trigger: time` fires when fake time arrives at it."""
         home_assistant.given_an_entity("light.clock_coherence_time_light", "off")
 
-        time_machine.jump_to_next(hour=3, minute=33)
+        time_machine.jump_to_next(time=time(3, 33))
 
         home_assistant.assert_entity_state("light.clock_coherence_time_light", "on")
 
