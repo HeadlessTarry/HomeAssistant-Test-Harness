@@ -3,6 +3,7 @@
 > **Status:** Active
 > **Issue:** [#174 — HA container becomes unresponsive after time jumps via libfaketime](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues/174)
 > **Amended by:** [#178 — clock coherence under WebSocket time control](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues/178),
+> [#332 — a reached second is reached in full](https://github.com/HeadlessTarry/HomeAssistant-Test-Harness/issues/332),
 > [0012-drop-appdaemon](0012-drop-appdaemon.md)
 > **Date:** 2026-08
 > **Supersedes:** [0007-defensive-stabilization-after-time-jumps](0007-defensive-stabilization-after-time-jumps.md)
@@ -204,6 +205,42 @@ Deadlines are therefore only advanced when the offset increases.
 
 **Rationale:** Forward-only semantics prevent test interdependence and ensure
 deterministic test execution.
+
+### Reaching a second reaches all of it
+
+Home Assistant arms many callbacks at a fractional second: `async_track_utc_time_change`
+picks a random microsecond, so a `trigger: time` at `03:33:00` is armed for 03:33:00 plus
+50-500 ms. The fake clock has whole-second resolution. A jump landing exactly on 03:33:00.000
+moved the timer's deadline to now and the timer went off, but Home Assistant's early-fire
+guard in `_TrackPointUTCTime.__call__` compared the deadline with `time_tracker_timestamp()`,
+found the clock short of 03:33:00.27 and re-armed. The fake clock was frozen, so it re-armed
+forever. Sun events hit the same trap, because `advance_to_preset()` truncates the event's
+microseconds and lands a fraction before it.
+
+The fake clock follows one rule: reaching any moment of a second reaches all of that second.
+
+- The replacement for `homeassistant.helpers.event.time_tracker_timestamp` returns the last
+  representable instant of the current fake second, just under S+1 and never S+1 itself, so
+  a deadline at exactly S+1.000 still waits for the next second. Only the early-fire check
+  sees the end of the second. `time.time()`, `dt_util.utcnow()` / `now()`,
+  `time_tracker_utcnow()`, state timestamps and the `time/get` reply keep reporting the fake
+  clock as it is.
+- After every time command, the step that moves Home Assistant's pending deadlines also makes
+  due now every Home Assistant timer whose deadline falls inside the current fake second, so
+  those callbacks run during the idle wait and land before the command replies. A deadline
+  within the last 50 ms of the second is not brought forward: deadlines are measured on the
+  loop's real clock, which keeps running, so a timer for exactly S+1 looks a few milliseconds
+  early by the time the command arrives. 50 ms is the floor of Home Assistant's random offset.
+- The rule applies the same way when the clock sits mid-second after a sub-second
+  `fast_forward()`. A deadline later in that second may fire up to one second early in fake time.
+
+**Rejected alternatives:**
+
+- Zeroing Home Assistant's random microsecond offset: covers only time-change trackers,
+  misses sun events, and must be in place before automations arm.
+- Landing every jump at S.999999: every clock reader would see the fake fraction, so state
+  timestamps, `now()`, `trigger.now` and history change, and rounding templates move a
+  second ahead.
 
 ## 🂢 Consequences
 

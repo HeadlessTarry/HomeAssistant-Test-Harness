@@ -7,6 +7,12 @@ Manages time manipulation for deterministic testing of time-based automations.
 **IMPORTANT LIMITATION**: Time can only move forward, never backward. The fixture is session-scoped, meaning time persists
 across all tests in the session and cannot be reset to real time or an earlier point. This is a fundamental constraint of the Home Assistant container, which employs a monotonic clock.
 
+## Reaching a second
+
+Fake time has whole-second resolution, and reaching any moment of a second reaches all of that second: everything Home Assistant scheduled within it is due. Home Assistant arms many callbacks a fraction of a second after the time they name. A `trigger: time` with `at: "03:33:00"` fires at 03:33:00 plus a random 50-500 ms. So a jump that lands on 03:33:00 fires that automation before the call returns. A deadline at the start of the next second still waits for the next second.
+
+`jump_to_next()` without `second` or `time` keeps the current fake second, and that second carries over from earlier tests in the session. When the target must land on a whole minute, pass `time=` (for example `jump_to_next(time=time(3, 33))`), which always lands on `:00`.
+
 ## API
 
 ```python

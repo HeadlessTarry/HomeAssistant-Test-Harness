@@ -158,6 +158,10 @@ Verification that an entity remained in the expected state throughout the entire
 Enabled by passing `require_full_duration=True` to `assert_entity_was_in_state()`.
 _Avoid_: Continuous state check, persistent state check, duration check
 
+**Fake clock**:
+The wall clock Home Assistant reads under the test harness. It moves only when a test moves time, and only forward. Reaching any moment of a second reaches all of that second: everything Home Assistant scheduled within it is due.
+_Avoid_: Fake time, frozen time, time offset
+
 **Stabilization**:
 _Defined term removed._ Previously referred to health check polling after time jumps.
 With WebSocket-based time control replacing libfaketime, HA's asyncio event loop no longer
