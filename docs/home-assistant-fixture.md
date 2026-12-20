@@ -157,7 +157,9 @@ integration. The entity is registered in the HA entity registry (it has a `uniqu
 and supports area/label assignment via the returned builder. The entity is tracked and automatically removed
 after the test function completes.
 
-Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`, `cover`, `alarm_control_panel`.
+Supported domains: `sensor`, `binary_sensor`, `switch`, `light`, `media_player`, `select`, `cover`, `alarm_control_panel`, `person`.
+
+A virtual `person` counts in `zone.home` the way a real person does. Unless you give an `in_zones` attribute, it is `["zone.home"]` while the state is `home` and `[]` for any other state, and `set_state()` applies the rule again on every call. An `in_zones` that you give wins. See [ADR 0017](adr/0017-person-domain.md).
 
 - **entity_id**: Entity ID (e.g., `"sensor.test_temp"`). The domain prefix must be one of the supported domains listed above.
 - **state**: Initial state value (e.g., `"on"`, `"off"`, `"20.5"`)
