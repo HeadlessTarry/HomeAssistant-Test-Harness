@@ -804,9 +804,10 @@ class VirtualPersonEntity(Entity):
             state: Initial state string (the zone name, e.g. 'home' or 'not_home').
             attributes: Initial extra attributes. An 'in_zones' value given here overrides the default.
         """
+        object_id = entity_id.split(".", 1)[1]
         self._attr_unique_id = unique_id
-        self._attr_suggested_object_id = entity_id.split(".", 1)[1]
-        self._attr_name = entity_id.split(".", 1)[1]
+        self._attr_suggested_object_id = object_id
+        self._attr_name = object_id
         self._attr_state = state
         self._virtual_attributes: dict[str, Any] = dict(attributes)
 

@@ -1,4 +1,4 @@
-"""Alarm control panel platform for the HA Test Harness integration."""
+"""Person platform for the HA Test Harness integration."""
 
 from __future__ import annotations
 
