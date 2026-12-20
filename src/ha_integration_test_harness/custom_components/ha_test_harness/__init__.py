@@ -5,7 +5,7 @@ entities during integration tests. Entities are fully registered in the HA Entit
 Registry (they have unique_ids), so they support area and label assignment via the
 standard entity registry API.
 
-Supported domains: sensor, binary_sensor, switch, light, media_player, select, cover, alarm_control_panel.
+Supported domains: sensor, binary_sensor, switch, light, media_player, select, cover, alarm_control_panel, person.
 
 WebSocket commands exposed:
   ha_test_harness/entity/create     - Create a new virtual entity.
@@ -47,8 +47,10 @@ from homeassistant.components.websocket_api.decorators import async_response, we
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import discovery
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.helpers.ratelimit import KeyedRateLimit
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 
 from .ai_task import async_setup_ai_task
@@ -58,6 +60,7 @@ from .entity import (
     VirtualCoverEntity,
     VirtualLightEntity,
     VirtualMediaPlayerEntity,
+    VirtualPersonEntity,
     VirtualSelectEntity,
     VirtualSensorEntity,
     VirtualToggleEntity,
@@ -65,7 +68,7 @@ from .entity import (
 from .notifications import async_setup_notifications
 
 DOMAIN = "ha_test_harness"
-SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel"]
+SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel", "person"]
 _PLATFORM_READY_TIMEOUT = 30  # seconds to wait for a platform callback to be registered
 _SETTLE_TIMEOUT = 2  # most seconds to let a time change take effect before replying
 _SETTLE_POLL_INTERVAL = 0.01  # seconds between checks for idle work
@@ -99,7 +102,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     }
 
     for domain in SUPPORTED_DOMAINS:
-        hass.async_create_task(discovery.async_load_platform(hass, domain, DOMAIN, {"domain": domain}, config))
+        hass.async_create_task(_load_platform(hass, domain, config))
 
     _apply_template_monkey_patch(hass)
     _apply_time_monkey_patch()
@@ -561,11 +564,41 @@ async def _settle_after_time_change(hass: HomeAssistant) -> None:
         _LOGGER.debug("[ha_test_harness] Work still pending %ss after time change; replying anyway", _SETTLE_TIMEOUT)
 
 
+async def _load_platform(hass: HomeAssistant, domain: str, config: ConfigType) -> None:
+    """Load the virtual-entity platform for one domain, after any setup the domain needs first.
+
+    A failure is logged and leaves that domain's platform unready, so ``entity/create`` reports
+    ``platform_timeout`` for it; it never stops the other domains from loading.
+    """
+    try:
+        if domain == "person":
+            await _prepare_person_component(hass, config)
+        await discovery.async_load_platform(hass, domain, DOMAIN, {"domain": domain}, config)
+    except Exception:
+        _LOGGER.exception("[ha_test_harness] Could not load the %s platform", domain)
+
+
+async def _prepare_person_component(hass: HomeAssistant, config: ConfigType) -> None:
+    """Make the ``person`` component listen for the platform this integration loads.
+
+    Home Assistant's ``person`` component creates its entity component but never calls its
+    ``async_setup()``, so it ignores platforms loaded through ``discovery.async_load_platform()``.
+    The full ``config`` is passed on so that people a downstream configuration defines load as usual.
+
+    Raises:
+        RuntimeError: If the ``person`` component fails to set up.
+    """
+    if not await async_setup_component(hass, "person", config):
+        raise RuntimeError("The person component failed to set up")
+    entity_component = hass.data[DATA_INSTANCES]["person"]
+    await entity_component.async_setup(config)
+
+
 def _create_virtual_entity(domain: str, unique_id: str, entity_id: str, state: str, attributes: dict[str, Any]) -> Any:
     """Instantiate the correct VirtualEntity subclass for the given domain.
 
     Args:
-        domain: HA domain ('sensor', 'binary_sensor', 'switch', 'light', 'media_player', 'select', 'cover', 'alarm_control_panel').
+        domain: HA domain ('sensor', 'binary_sensor', 'switch', 'light', 'media_player', 'select', 'cover', 'alarm_control_panel', 'person').
         unique_id: Unique ID string for the entity registry entry.
         entity_id: Desired entity ID (e.g. 'sensor.test_temp').
         state: Initial state string.
@@ -593,6 +626,8 @@ def _create_virtual_entity(domain: str, unique_id: str, entity_id: str, state: s
         return VirtualCoverEntity(unique_id, entity_id, state, attributes)
     if domain == "alarm_control_panel":
         return VirtualAlarmControlPanelEntity(unique_id, entity_id, state, attributes)
+    if domain == "person":
+        return VirtualPersonEntity(unique_id, entity_id, state, attributes)
     raise ValueError(f"Unsupported domain: {domain}")
 
 

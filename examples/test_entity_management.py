@@ -30,10 +30,10 @@ from ha_integration_test_harness import HomeAssistant
 
 
 class TestEntitiesManagedByTests:
-    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel"]
+    supported_domains: ClassVar[list[str]] = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel", "person"]
     test_entities: ClassVar[list[str]] = [f"{domain}.per_test_entity" for domain in supported_domains]
-    # A cover has no "off" state ("closed" is its resting state), nor does an alarm panel ("disarmed")
-    initial_states: ClassVar[dict[str, str]] = {"cover": "closed", "alarm_control_panel": "disarmed"}
+    # A cover has no "off" state ("closed" is its resting state), nor does an alarm panel ("disarmed") or a person ("not_home")
+    initial_states: ClassVar[dict[str, str]] = {"cover": "closed", "alarm_control_panel": "disarmed", "person": "not_home"}
 
     @classmethod
     def initial_state(cls, entity_id: str) -> str:
@@ -257,6 +257,40 @@ class TestAlarmControlPanelEntity:
         for state in ("arming", "pending", "disarming", "armed_custom_bypass", "disarmed"):
             home_assistant.set_state("alarm_control_panel.test_alarm", state)
             home_assistant.assert_entity_state("alarm_control_panel.test_alarm", state)
+
+
+class TestPersonEntity:
+    person = "person.test_resident"
+
+    def test_a_person_at_home_counts_in_the_home_zone(self, home_assistant: HomeAssistant) -> None:
+        """Test that a virtual person at home is counted in zone.home, as a real person is."""
+        home_assistant.given_an_entity(self.person, "home")
+
+        home_assistant.assert_entity_state(self.person, "home", expected_attributes={"in_zones": ["zone.home"]})
+        home_assistant.assert_entity_state("zone.home", "1", expected_attributes={"persons": [self.person]})
+
+    def test_set_state_moves_the_person_in_and_out_of_the_home_zone(self, home_assistant: HomeAssistant) -> None:
+        """Test that set_state() adds the person to the home zone count and removes it again."""
+        home_assistant.given_an_entity(self.person, "home")
+
+        home_assistant.set_state(self.person, "not_home")
+        home_assistant.assert_entity_state("zone.home", "0", expected_attributes={"persons": []})
+
+        home_assistant.set_state(self.person, "home")
+        home_assistant.assert_entity_state("zone.home", "1", expected_attributes={"persons": [self.person]})
+
+    def test_an_in_zones_given_by_the_test_overrides_the_default(self, home_assistant: HomeAssistant) -> None:
+        """Test that a person at home but listed only in another zone is not counted in zone.home."""
+        home_assistant.given_an_entity(self.person, "home").with_attributes({"in_zones": ["zone.work"]})
+
+        home_assistant.assert_entity_state(self.person, "home", expected_attributes={"in_zones": ["zone.work"]})
+        home_assistant.assert_entity_state("zone.home", "0")
+
+    def test_a_person_can_be_given_an_area_and_a_label(self, home_assistant: HomeAssistant) -> None:
+        """Test that the builder assigns an area and a label to a registered virtual person."""
+        home_assistant.given_an_entity(self.person, "home").in_area("test_room").with_labels(["test_label_target"])
+
+        home_assistant.assert_entity_state(self.person, "home")
 
 
 class TestSelectEntity:
