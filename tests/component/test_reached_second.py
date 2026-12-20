@@ -1,5 +1,6 @@
 """Reaching a second on the fake clock reaches everything Home Assistant scheduled within that second."""
 
+import math
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import Event
@@ -76,7 +77,7 @@ def test_only_the_early_fire_check_sees_the_end_of_the_second(component: Compone
     component.command("ha_test_harness/time/set", timestamp=(INITIAL_FAKE_TIME + timedelta(seconds=5.25)).isoformat())
 
     tracker_timestamp = event_helpers.time_tracker_timestamp()
-    assert INITIAL_FAKE_TIME.timestamp() + 5.99 < tracker_timestamp < INITIAL_FAKE_TIME.timestamp() + 6
+    assert tracker_timestamp == math.nextafter(INITIAL_FAKE_TIME.timestamp() + 6, -math.inf)
     assert component.command("ha_test_harness/time/get")["result"]["timestamp"] == (INITIAL_FAKE_TIME + timedelta(seconds=5.25)).isoformat()
     assert dt_util.utcnow().astimezone(UTC) == INITIAL_FAKE_TIME + timedelta(seconds=5.25)
 
@@ -95,3 +96,16 @@ def test_landing_on_the_truncated_second_of_a_sun_event_fires_the_sun_trigger(co
     component.command("ha_test_harness/time/set", timestamp=next_rising.replace(microsecond=0).isoformat())
 
     assert len(fired) == 1
+
+
+def test_a_deadline_in_the_last_instants_of_the_second_is_not_brought_forward(component: ComponentHarness) -> None:
+    fired: list[datetime] = []
+
+    async def schedule() -> None:
+        async_track_point_in_utc_time(component.hass, fired.append, INITIAL_FAKE_TIME + timedelta(seconds=30.99))
+
+    component.run(schedule())
+
+    component.command("ha_test_harness/time/set", timestamp=(INITIAL_FAKE_TIME + timedelta(seconds=30)).isoformat())
+
+    assert fired == []
