@@ -21,6 +21,9 @@ from .exceptions import DockerError, PersistentEntityError
 
 logger = logging.getLogger(__name__)
 
+# The Compose service whose published host port reaches Home Assistant's API.
+HA_PROXY_SERVICE = "ha-proxy"
+
 
 class DockerContainer:
     """Represents a Docker container in the test environment."""
@@ -770,11 +773,11 @@ class DockerComposeManager:
     def _collect_network_reachability(self, logs: list[str]) -> None:
         """Test network reachability to Home Assistant API."""
         try:
-            ha_container = self._get_container("homeassistant")
-            if ha_container and ha_container.url:
+            url = self._home_assistant_url()
+            if url:
                 logs.append("\n========== NETWORK REACHABILITY ==========")
                 try:
-                    response = requests.get(f"{ha_container.url}/api/", timeout=10)
+                    response = requests.get(f"{url}/api/", timeout=10)
                     logs.append(f"Home Assistant API reachable: HTTP {response.status_code}")
                 except requests.Timeout:
                     logs.append("Home Assistant API UNREACHABLE: Request timed out after 10s")
@@ -811,17 +814,26 @@ class DockerComposeManager:
         return f"{endpoint}: ERROR ({error})"
 
     def _collect_docker_network_state(self, logs: list[str]) -> None:
-        """Capture Docker network inspect output for the test network."""
+        """Capture Docker network inspect output for every network the compose project uses."""
         try:
-            network_name = f"{self._run_id}_default"
-            result = subprocess.run(
-                ["docker", "network", "inspect", network_name],
+            listing = subprocess.run(
+                ["docker", "network", "ls", "--filter", f"label=com.docker.compose.project={self._run_id}", "--format", "{{.Name}}"],
                 capture_output=True,
                 text=True,
                 check=True,
             )
+            network_names = listing.stdout.split()
             logs.append("\n========== DOCKER NETWORK STATE ==========")
-            logs.append(result.stdout.strip())
+            if not network_names:
+                logs.append("No Docker networks found for the compose project")
+            for network_name in network_names:
+                result = subprocess.run(
+                    ["docker", "network", "inspect", network_name],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                logs.append(result.stdout.strip())
         except subprocess.CalledProcessError as e:
             logs.append(f"\n** ERROR ** Failed to inspect Docker network: {e.stderr.strip()}")
         except Exception as e:
@@ -845,13 +857,14 @@ class DockerComposeManager:
             ha_container = self._require_ha_container(logs, "API probing")
             if not ha_container:
                 return
-            if not ha_container.url:
+            base_url = self._home_assistant_url()
+            if not base_url:
                 logs.append("\n** ERROR ** HA container URL not found for API probing")
                 return
             logs.append("\n========== API ENDPOINT TESTS ==========")
             endpoints = ["/api/", "/api/states", "/"]
             for endpoint in endpoints:
-                url = f"{ha_container.url}{endpoint}"
+                url = f"{base_url}{endpoint}"
                 try:
                     start = time.monotonic()
                     response = requests.get(url, timeout=10)
@@ -878,9 +891,10 @@ class DockerComposeManager:
             docker_health = inspect_result.stdout.strip()
             logs.append(f"Docker Health: {docker_health}")
             api_reachable = False
-            if ha_container.url:
+            base_url = self._home_assistant_url()
+            if base_url:
                 try:
-                    response = requests.get(f"{ha_container.url}/api/", timeout=5)
+                    response = requests.get(f"{base_url}/api/", timeout=5)
                     logs.append(f"API Reachable: yes (HTTP {response.status_code})")
                     api_reachable = True
                 except Exception as e:
@@ -1036,10 +1050,19 @@ class DockerComposeManager:
         Raises:
             DockerError: If the port mapping cannot be determined.
         """
-        container = self._get_container("homeassistant")
-        if not container:
+        url = self._home_assistant_url()
+        if not url:
             raise DockerError("Home Assistant container not found")
-        return container.url
+        return url
+
+    def _home_assistant_url(self) -> str:
+        """The URL of the endpoint that carries Home Assistant's published port, or ``""`` if there is none.
+
+        Home Assistant sits on an internal Docker network, which publishes no host port, so
+        the proxy service in front of it publishes the port instead.
+        """
+        proxy = self._get_container(HA_PROXY_SERVICE)
+        return proxy.url if proxy else ""
 
     def read_container_file(self, service: str, file_path: str) -> str:
         """Read a file from a running container.

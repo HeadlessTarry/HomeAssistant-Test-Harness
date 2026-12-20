@@ -71,6 +71,23 @@ The harness uses ephemeral ports by default, so this should be rare. If you enco
 2. Check what's using the port: `netstat -an | grep 8123`
 3. The harness should automatically use different ports for parallel runs
 
+### Outbound Calls Fail With a DNS Error
+
+**Symptoms:** A `rest_command`, an integration or an automation that calls a public host fails, and Home Assistant logs a line such as:
+
+```text
+Cannot connect to host api.github.com:443 ssl:default [DNS server returned general failure]
+```
+
+HA also logs this for its own calls, such as `homeassistant_alerts` fetching from `alerts.home-assistant.io`.
+
+**Cause:** This is by design. The Home Assistant container runs on a Docker network with no route outside the Compose project, so no test can send a real request to the internet. There is no opt-out. See [Network Isolation](architecture.md#network-isolation).
+
+**Solution:**
+
+- To test an automation that makes an outbound call, assert on the failure, or replace the call in the configuration under test.
+- If the error appears for a host inside the Compose project, check the diagnostics' **DOCKER NETWORK STATE** section, which lists every network the project uses.
+
 ### Shell Script Line Ending Errors (Windows)
 
 **Error:**

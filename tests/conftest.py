@@ -3,7 +3,7 @@
 import pytest
 
 from ha_integration_test_harness import HomeAssistant
-from tests.fakes import FakeClock, FakeDockerCli, FakeHttp, FakeWebSocketServer, compose_ps_line
+from tests.fakes import FakeClock, FakeDockerCli, FakeHttp, FakeWebSocketServer, compose_ps_lines
 
 
 @pytest.fixture
@@ -44,12 +44,13 @@ def docker_cli(fake_docker_cli: FakeDockerCli, ha_api: FakeHttp) -> FakeDockerCl
     fake_docker_cli.on("docker", "stats", stdout="NAME  CPU\nrun-homeassistant-1  3%")
     fake_docker_cli.on("docker", "inspect", stdout="/run-homeassistant-1: State=running, Restarts=0, ExitCode=0, OOMKilled=false")
     fake_docker_cli.on("docker", "inspect", "--format", "{{.State.Health.Status}}", stdout="healthy\n")
+    fake_docker_cli.on("docker", "network", "ls", stdout="run_default\nrun_isolated\n")
     fake_docker_cli.on("docker", "network", "inspect", stdout='[{"Name": "run_default"}]')
     fake_docker_cli.on("docker", "exec", stdout="LISTEN 8123")
     fake_docker_cli.on("docker", "logs", stdout="Home Assistant started")
     fake_docker_cli.on_compose("up")
     fake_docker_cli.on_compose("down")
-    fake_docker_cli.on_compose("ps", stdout=compose_ps_line())
+    fake_docker_cli.on_compose("ps", stdout=compose_ps_lines())
     return fake_docker_cli
 
 
