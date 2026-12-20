@@ -145,5 +145,7 @@ def test_a_person_component_that_cannot_set_up_is_reported(component: ComponentH
 
     monkeypatch.setattr(component.component, "async_setup_component", refuse)
 
+    preparation = component.component._prepare_person_component(component.hass, {})
+
     with pytest.raises(RuntimeError, match="failed to set up"):
-        component.run(component.component._prepare_person_component(component.hass, {}))
+        component.run(preparation)
