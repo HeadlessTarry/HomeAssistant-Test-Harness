@@ -12,6 +12,7 @@ Effect = Callable[[list[str], dict[str, Any]], None]
 
 HA_CONTAINER_ID = "abc123"
 HA_CONTAINER_NAME = "run-homeassistant-1"
+PROXY_CONTAINER_ID = "def456"
 
 
 def compose_ps_line(**overrides: Any) -> str:
@@ -24,9 +25,29 @@ def compose_ps_line(**overrides: Any) -> str:
         "Health": "healthy",
         "ExitCode": 0,
         "State": "running",
+        "Ports": "",
+    }
+    return json.dumps({**details, **overrides}) + "\n"
+
+
+def proxy_ps_line(**overrides: Any) -> str:
+    """One line of ``docker compose ps --format json`` output for the proxy that publishes Home Assistant's port."""
+    details = {
+        "ID": PROXY_CONTAINER_ID,
+        "Service": "ha-proxy",
+        "Name": "run-ha-proxy-1",
+        "Status": "Up 5 seconds",
+        "Health": "",
+        "ExitCode": 0,
+        "State": "running",
         "Ports": "0.0.0.0:49153->8123/tcp, [::]:49153->8123/tcp",
     }
     return json.dumps({**details, **overrides}) + "\n"
+
+
+def compose_ps_lines() -> str:
+    """The ``docker compose ps`` output of a healthy project: Home Assistant and its proxy."""
+    return compose_ps_line() + proxy_ps_line()
 
 
 class FakeDockerCli:

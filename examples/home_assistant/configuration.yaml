@@ -402,3 +402,11 @@ automation:
       - action: light.turn_on
         target:
           entity_id: light.delay_bug_test_light
+
+# An outbound HTTPS call to a public host. Used by test_network_isolation.py to prove the
+# Home Assistant container has no route to the internet.
+rest_command:
+  example_outbound_call:
+    url: "https://api.github.com/zen"
+    method: get
+    timeout: 5
