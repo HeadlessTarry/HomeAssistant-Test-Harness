@@ -1127,7 +1127,7 @@ class HomeAssistant:
         a WebSocket command. The entity is registered in the HA entity registry (it has a
         ``unique_id``), appears in the HA UI, and supports area/label assignment via the
         returned builder. Supported domains: ``sensor``, ``binary_sensor``,
-        ``switch``, ``light``, ``media_player``, ``select``, ``cover``, ``alarm_control_panel``.
+        ``switch``, ``light``, ``media_player``, ``select``, ``cover``, ``alarm_control_panel``, ``person``.
 
         Pass ``attributes`` to create the entity with its attributes in the same state write
         as its state. See "Templates that read attributes" in ``docs/writing-tests.md`` for why

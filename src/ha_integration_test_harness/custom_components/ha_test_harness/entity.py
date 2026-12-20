@@ -25,7 +25,10 @@ from homeassistant.components.media_player import MediaPlayerEntity
 from homeassistant.components.media_player.const import MediaPlayerEntityFeature
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorEntity
-from homeassistant.helpers.entity import ToggleEntity
+from homeassistant.helpers.entity import Entity, ToggleEntity
+
+_HOME_ZONE_ID = "zone.home"
+_IN_ZONES = "in_zones"
 
 _LIGHT_STATE_KEYS: frozenset[str] = frozenset(
     {
@@ -776,6 +779,52 @@ class VirtualAlarmControlPanelEntity(AlarmControlPanelEntity):
             attributes: If provided, replaces all extra attributes.
         """
         self._attr_alarm_state = AlarmControlPanelState(state.lower())
+        if attributes is not None:
+            self._virtual_attributes = dict(attributes)
+        self.async_write_ha_state()
+
+
+class VirtualPersonEntity(Entity):
+    """A virtual person with programmatically controlled state.
+
+    The state is the name of the zone the person is in, such as 'home' or 'not_home'. The
+    'in_zones' attribute follows the rule of a real Home Assistant person, which is how the
+    zone integration counts people: unless the test gives 'in_zones', it is ['zone.home'] while
+    the state is 'home' and [] for any other state.
+    """
+
+    _attr_should_poll = False
+
+    def __init__(self, unique_id: str, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        """Initialise the virtual person.
+
+        Args:
+            unique_id: Unique ID for the entity registry entry.
+            entity_id: Desired entity ID (e.g. 'person.alex').
+            state: Initial state string (the zone name, e.g. 'home' or 'not_home').
+            attributes: Initial extra attributes. An 'in_zones' value given here overrides the default.
+        """
+        object_id = entity_id.split(".", 1)[1]
+        self._attr_unique_id = unique_id
+        self._attr_suggested_object_id = object_id
+        self._attr_name = object_id
+        self._attr_state = state
+        self._virtual_attributes: dict[str, Any] = dict(attributes)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any] | None:
+        """Return extra state attributes, with 'in_zones' derived from the state unless given."""
+        in_zones = [_HOME_ZONE_ID] if self._attr_state == "home" else []
+        return {_IN_ZONES: in_zones, **self._virtual_attributes}
+
+    def set_virtual_state(self, state: str, attributes: dict[str, Any] | None = None) -> None:
+        """Update the entity state and optionally attributes, then push to HA.
+
+        Args:
+            state: New state string (the zone name).
+            attributes: If provided, replaces all extra attributes, including a given 'in_zones'.
+        """
+        self._attr_state = state
         if attributes is not None:
             self._virtual_attributes = dict(attributes)
         self.async_write_ha_state()

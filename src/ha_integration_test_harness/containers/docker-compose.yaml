@@ -3,8 +3,10 @@ services:
   homeassistant:
     image: ${HA_IMAGE:-homeassistant/home-assistant:stable}
     # No fixed container name - allows parallel instances
-    ports:
-      - "8123"  # Ephemeral port mapping - Docker assigns random host port
+    # Attached only to the internal network: no route to the internet, and no port published
+    # here, because Docker publishes none for a container on internal networks only.
+    networks:
+      - isolated
     volumes:
       - ./homeassistant/generate_long_lived_token.sh:/generate_long_lived_token.sh:ro
       - ./homeassistant/entrypoint.sh:/entrypoint.sh:ro
@@ -22,6 +24,33 @@ services:
       # 5s + 50 * 3s = 155s: must exceed STARTUP_TIMEOUT in homeassistant/entrypoint.sh plus onboarding time
       retries: 50
       interval: 3s
+
+  # Carries the host's connection to Home Assistant. It sits on both networks and forwards its
+  # published port to Home Assistant, so Home Assistant itself never needs a route outside.
+  ha-proxy:
+    # The Home Assistant image already contains socat, so no extra image is pulled.
+    image: ${HA_IMAGE:-homeassistant/home-assistant:stable}
+    entrypoint: ["socat", "TCP-LISTEN:8123,fork,reuseaddr", "TCP:homeassistant:8123"]
+    # `up --wait` needs a healthcheck on every service. This one passes when a request reaches
+    # Home Assistant through the proxy itself.
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "--max-time", "2", "http://localhost:8123/"]
+      timeout: 3s
+      retries: 10
+      interval: 2s
+    ports:
+      - "8123"  # Ephemeral port mapping - Docker assigns random host port
+    networks:
+      - isolated
+      - default
+    depends_on:
+      homeassistant:
+        condition: service_healthy
+
+networks:
+  # No route outside the Compose project: Home Assistant cannot reach the internet.
+  isolated:
+    internal: true
 
 volumes:
   # Project-scoped volume - each parallel test run gets its own isolated shared_data

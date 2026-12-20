@@ -13,7 +13,7 @@ flowchart TB
     end
 
     subgraph compose["Docker Compose Environment"]
-        subgraph ha["Home Assistant<br/>Port: 8123 (ephemeral)"]
+        subgraph ha["Home Assistant<br/>Port: 8123 (internal only)"]
             subgraph config["Configuration (from repo)"]
                 automations["Automations"]
                 scripts["Scripts"]
@@ -21,15 +21,32 @@ flowchart TB
             end
             component["ha_test_harness<br/>(custom component)"]
         end
+        proxy["ha-proxy<br/>Port: 8123 (ephemeral)"]
         volume[("Shared Volume<br/>- Auth token<br/>- Ready flag")]
     end
 
-    harness -- "HTTP/WebSocket APIs" --> ha
+    harness -- "HTTP/WebSocket APIs" --> proxy
+    proxy -- "isolated network" --> ha
     ha --> volume
 ```
 
 The `ha_test_harness` custom component is deployed into the Home Assistant instance to enable
 the test fixtures to interact with HA over WebSocket commands for entity registration and management.
+
+## Network Isolation
+
+Home Assistant cannot reach the internet. Its container joins only the Compose project's `isolated` network, which is declared `internal: true`, so it has no DNS resolution of public names and no route to public IPs. There is no opt-out.
+
+Docker publishes no host port for a container attached only to internal networks, so a second service, `ha-proxy`, carries the connection from the host:
+
+- `ha-proxy` runs `socat` from the Home Assistant image, so no extra image is pulled.
+- It joins both the `isolated` network and the project's default network, and publishes the ephemeral host port.
+- It forwards every connection on port 8123 to the `homeassistant` service, for both HTTP and WebSocket.
+- `DockerComposeManager.get_home_assistant_url()` returns `http://localhost:<port>` for that published port.
+
+An outbound call from the configuration under test fails quickly and locally. For a `rest_command`, Home Assistant logs `Cannot connect to host <host>:443 ... DNS server returned general failure`. See the `examples/test_network_isolation.py` example and [Troubleshooting](troubleshooting.md#outbound-calls-fail-with-a-dns-error).
+
+Traffic between the containers of one Compose project is not blocked. Each project has its own networks, so parallel runs stay isolated from each other.
 
 ## Startup Sequence
 
@@ -46,7 +63,8 @@ The `docker-compose.yaml` orchestrates container startup with a health check:
 
 2. **Docker Compose health check**:
    - Home Assistant: checks for `.homeassistant_ready` flag
-   - `docker compose up --wait` blocks until it is healthy
+   - `ha-proxy`: starts once Home Assistant is healthy, and checks that a request through it reaches Home Assistant
+   - `docker compose up --wait` blocks until both are healthy
 
 ## Parallel Test Execution
 
@@ -54,7 +72,8 @@ The environment supports **parallel test runs** via Docker Compose project names
 
 - Each test session gets a unique project ID (`uuid.uuid4().hex`)
 - Containers are named `<project_id>-<service>-1` (e.g., `a1b2c3d4-homeassistant-1`)
-- Ports are dynamically assigned (ephemeral mapping)
+- Ports are dynamically assigned (ephemeral mapping), published by `ha-proxy`
+- Networks are project-scoped (`<project_id>_default` and `<project_id>_isolated`)
 - Volumes are project-scoped (isolated state per run)
 
 This design allows multiple developers or CI jobs to run tests simultaneously without conflicts.
