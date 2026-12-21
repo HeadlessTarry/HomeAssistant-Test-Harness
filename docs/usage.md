@@ -56,6 +56,28 @@ Your Home Assistant repository must contain:
 
 The harness mounts your entire repository, so all files are available to Home Assistant.
 
+## 🚫 Excluding files
+
+Set `ha_exclude_files` in your pytest configuration to a list of paths or glob patterns, relative to the root of your
+Home Assistant configuration, for files the harness must not deploy as they are:
+
+```ini
+[pytest]
+ha_exclude_files =
+    packages/needs_hardware.yaml
+    www/*
+```
+
+What happens to an excluded file depends on what it is:
+
+- An excluded `.yaml` file is staged as an **empty file**. An explicit `!include` of it still resolves, and it contributes nothing, so an automation defined in it does not exist.
+- An excluded file of any other type is left out of the staged configuration.
+- An excluded folder is left out, with everything in it.
+- Your own configuration directory is never modified.
+
+A directory include such as `!include_dir_list` or `!include_dir_merge_named` over a folder that holds an excluded `.yaml`
+file reads that empty file, where it used to find no file there.
+
 ## 🔑 Secrets
 
 A configuration that uses `!secret` fails to load when `secrets.yaml` is missing, and teams usually keep
@@ -72,7 +94,7 @@ When the harness stages your configuration, it applies these rules:
 
 - If no `secrets.yaml` is staged, the harness copies `fakesecrets.yaml` into the staged configuration as `secrets.yaml`.
 - If a `secrets.yaml` is staged, it is used unchanged. A real `secrets.yaml` always wins.
-- A file that matches `ha_exclude_files` counts as not staged. Excluding `secrets.yaml` makes `fakesecrets.yaml` take its place. Excluding `fakesecrets.yaml` stops it from being substituted.
+- A file that matches `ha_exclude_files` counts as not staged for this decision. Excluding `secrets.yaml` makes `fakesecrets.yaml` take its place. Excluding `fakesecrets.yaml` stops it from being substituted.
 - Only the configuration root is checked. A `fakesecrets.yaml` in a subdirectory is staged as an ordinary file.
 - `fakesecrets.yaml` itself is still staged as an ordinary file, and your own configuration directory is never modified.
 

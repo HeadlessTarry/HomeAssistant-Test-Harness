@@ -99,3 +99,27 @@ def test_downstream_session_discovers_config_honours_exclusions_and_tears_down(d
     result.assert_outcomes(passed=1, failed=1)
     assert len(seen) == 1, f"expected one Home Assistant container for this session, saw {seen}"
     assert _containers_mounting(downstream.path / "tmp") == set(), "containers were not torn down"
+
+
+def test_explicit_include_of_an_excluded_yaml_file_boots_with_the_file_empty(downstream: pytest.Pytester) -> None:
+    """An excluded ``.yaml`` file is staged empty, so ``!include`` of it still resolves and defines nothing."""
+    _write_ha_config(
+        downstream.path,
+        "default_config:\n\nhomeassistant:\n  packages:\n    kept: !include packages/kept.yaml\n",
+        {
+            "packages/kept.yaml": "input_boolean:\n  kept:\n    initial: false\nautomation: !include excluded_automation.yaml\n",
+            "packages/excluded_automation.yaml": ("- id: excluded_automation\n  alias: Excluded automation\n  triggers:\n    - trigger: homeassistant\n      event: start\n  actions: []\n"),
+        },
+    )
+    downstream.makefile(".ini", pytest="[pytest]\nha_exclude_files = packages/excluded_automation.yaml\n")
+    downstream.makepyfile(
+        test_downstream="""
+        def test_config_boots_and_the_excluded_automation_does_not_exist(home_assistant):
+            home_assistant.assert_entity_state("input_boolean.kept", "off")
+            assert home_assistant.get_state("automation.excluded_automation") is None
+        """
+    )
+
+    result, _ = _run_downstream_session(downstream)
+
+    result.assert_outcomes(passed=1)

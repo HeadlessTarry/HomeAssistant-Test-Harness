@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 # The Compose service whose published host port reaches Home Assistant's API.
 HA_PROXY_SERVICE = "ha-proxy"
 
+# Top-level names of the config root that staging never copies.
+_NEVER_STAGED = (".storage", "__pycache__")
+
 
 class DockerContainer:
     """Represents a Docker container in the test environment."""
@@ -101,7 +104,9 @@ class DockerComposeManager:
                 "homeassistant/home-assistant:2026.7"). If not provided, defaults to
                 the image specified in docker-compose.yaml (typically stable).
             exclude_files: Optional list of file paths or glob patterns (relative to Home Assistant
-                configuration root) to exclude during configuration deployment. Non-matching patterns are
+                configuration root) to exclude during configuration deployment. An excluded ``.yaml``
+                file is staged as an empty file, so an explicit ``!include`` of it still resolves; any
+                other excluded file, and any excluded folder, is left out. Non-matching patterns are
                 silently ignored.
 
         Raises:
@@ -236,6 +241,34 @@ class DockerComposeManager:
 
         return ignore_func
 
+    def _stage_excluded_yaml_files_as_empty(self, staging_dir: Path) -> None:
+        """Stage an empty file for every excluded ``.yaml`` file, so an explicit ``!include`` of it still resolves.
+
+        Excluded files of any other type, and excluded folders with everything in them, stay left out.
+        A path that is already staged is never overwritten, so a ``secrets.yaml`` substituted from
+        ``fakesecrets.yaml`` keeps its content. The consumer's source config is never touched.
+
+        Args:
+            staging_dir: The staging directory the config root has already been copied into.
+        """
+        if not self._exclude_files:
+            return
+
+        for directory, subdirs, files in os.walk(self._ha_config_root):
+            dir_path = Path(directory)
+            at_root = dir_path == self._ha_config_root
+            # Prune what staging leaves out entirely, so nothing inside it is emptied into existence.
+            subdirs[:] = [name for name in subdirs if not (at_root and name in _NEVER_STAGED) and not self._should_exclude_file(dir_path / name)]
+
+            for name in files:
+                source = dir_path / name
+                if source.suffix.lower() != ".yaml" or (at_root and name in _NEVER_STAGED) or not self._should_exclude_file(source):
+                    continue
+                staged = staging_dir / source.relative_to(self._ha_config_root)
+                if not staged.exists():
+                    staged.write_bytes(b"")
+                    logger.debug(f"Staged excluded YAML file as an empty file: {source}")
+
     @staticmethod
     def _stage_fake_secrets(staging_dir: Path) -> None:
         """Stage ``fakesecrets.yaml`` as ``secrets.yaml`` when no ``secrets.yaml`` was staged.
@@ -280,7 +313,7 @@ class DockerComposeManager:
         try:
             # Copy original config to staging
             for item in self._ha_config_root.iterdir():
-                if item.name in (".storage", "__pycache__"):
+                if item.name in _NEVER_STAGED:
                     continue
                 src = self._ha_config_root / item.name
                 dst = staging_dir / item.name
@@ -297,6 +330,7 @@ class DockerComposeManager:
                     shutil.copy2(src, dst)
 
             self._stage_fake_secrets(staging_dir)
+            self._stage_excluded_yaml_files_as_empty(staging_dir)
 
             # Inject the bundled ha_test_harness custom integration
             self._inject_custom_integration(staging_dir)

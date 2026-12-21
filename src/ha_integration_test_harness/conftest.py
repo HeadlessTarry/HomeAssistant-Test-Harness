@@ -92,7 +92,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
     parser.addini(
         "ha_exclude_files",
-        "List of file paths or glob patterns (relative to Home Assistant configuration root) to exclude during configuration deployment",
+        "List of file paths or glob patterns (relative to Home Assistant configuration root) to exclude during configuration deployment. "
+        "An excluded .yaml file is deployed as an empty file; any other excluded file or folder is left out",
         type="args",
         default=None,
     )
@@ -139,7 +140,8 @@ def docker(request: pytest.FixtureRequest, ha_image: str | None) -> Generator[Do
     a YAML file path via the 'ha_persistent_entities_path' pytest configuration option.
 
     Files can be excluded from config staging by providing a list of paths or glob
-    patterns via the 'ha_exclude_files' pytest configuration option.
+    patterns via the 'ha_exclude_files' pytest configuration option. An excluded
+    .yaml file is staged as an empty file; any other excluded file or folder is left out.
 
     The containers are automatically cleaned up after all tests in the session complete.
 
