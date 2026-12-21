@@ -263,18 +263,21 @@ class TestStagedConfiguration:
         assert not (staged / "__pycache__").exists()
 
     @pytest.mark.parametrize(
-        ("patterns", "excluded", "kept"),
+        ("patterns", "emptied", "left_out", "kept"),
         [
-            (["automations/test_automation.yaml"], ["automations/test_automation.yaml"], ["automations/keep_automation.yaml", "configuration.yaml"]),
-            (["automations/*.yaml"], ["automations/test_automation.yaml", "automations/keep_automation.yaml"], ["automations/notes.txt"]),
-            (["automations/test_automation.yaml", "automations/notes.txt"], ["automations/test_automation.yaml", "automations/notes.txt"], ["automations/keep_automation.yaml"]),
-            (["secrets.yaml"], ["secrets.yaml"], ["configuration.yaml"]),
-            (["nonexistent/path.yaml"], [], ["automations/test_automation.yaml", "secrets.yaml"]),
-            ([], [], ["automations/test_automation.yaml", "secrets.yaml"]),
+            (["automations/test_automation.yaml"], ["automations/test_automation.yaml"], [], ["automations/keep_automation.yaml"]),
+            (["automations/*.yaml"], ["automations/test_automation.yaml", "automations/keep_automation.yaml"], [], ["automations/notes.txt"]),
+            (["automations/test_automation.yaml", "automations/notes.txt"], ["automations/test_automation.yaml"], ["automations/notes.txt"], ["automations/keep_automation.yaml"]),
+            (["automations/notes.txt"], [], ["automations/notes.txt"], ["automations/test_automation.yaml"]),
+            (["secrets.yaml"], ["secrets.yaml"], [], ["automations/keep_automation.yaml"]),
+            (["nonexistent/path.yaml"], [], ["nonexistent/path.yaml"], ["automations/test_automation.yaml", "secrets.yaml"]),
+            ([], [], [], ["automations/test_automation.yaml", "secrets.yaml"]),
         ],
-        ids=["exact path", "glob", "several patterns", "top-level file", "pattern matching nothing", "no patterns"],
+        ids=["exact path", "glob", "several patterns", "non-YAML file", "top-level file", "pattern matching nothing", "no patterns"],
     )
-    def test_leaves_out_the_files_the_exclusions_name(self, ha_config_root: Path, staging_area: Path, patterns: list[str], excluded: list[str], kept: list[str]) -> None:
+    def test_stages_excluded_yaml_files_as_empty_files_and_leaves_out_other_exclusions(
+        self, ha_config_root: Path, staging_area: Path, patterns: list[str], emptied: list[str], left_out: list[str], kept: list[str]
+    ) -> None:
         (ha_config_root / "secrets.yaml").write_text("token: x\n")
         (ha_config_root / "automations").mkdir()
         for name in ("test_automation.yaml", "keep_automation.yaml", "notes.txt"):
@@ -282,10 +285,38 @@ class TestStagedConfiguration:
 
         staged = self.stage(exclude_files=patterns)
 
-        for path in excluded:
+        for path in emptied:
+            assert (staged / path).read_bytes() == b"", path
+        for path in left_out:
             assert not (staged / path).exists(), path
         for path in kept:
-            assert (staged / path).exists(), path
+            assert (staged / path).read_bytes() == (ha_config_root / path).read_bytes(), path
+
+    def test_an_excluded_folder_is_left_out_with_the_yaml_files_inside_it(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "packages" / "nested").mkdir(parents=True)
+        (ha_config_root / "packages" / "a.yaml").write_text("a: 1\n")
+        (ha_config_root / "packages" / "nested" / "b.yaml").write_text("b: 1\n")
+
+        staged = self.stage(exclude_files=["packages"])
+
+        assert not (staged / "packages").exists()
+
+    def test_an_excluded_yaml_file_inside_an_included_folder_is_emptied_in_place(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "packages" / "nested").mkdir(parents=True)
+        (ha_config_root / "packages" / "nested" / "b.yaml").write_text("b: 1\n")
+        (ha_config_root / "packages" / "nested" / "c.yaml").write_text("c: 1\n")
+
+        staged = self.stage(exclude_files=["packages/nested/b.yaml"])
+
+        assert (staged / "packages" / "nested" / "b.yaml").read_bytes() == b""
+        assert (staged / "packages" / "nested" / "c.yaml").read_text() == "c: 1\n"
+
+    def test_an_emptied_yaml_file_leaves_the_consumers_config_unchanged(self, ha_config_root: Path, staging_area: Path) -> None:
+        (ha_config_root / "excluded.yaml").write_text("a: 1\n")
+
+        self.stage(exclude_files=["excluded.yaml"])
+
+        assert (ha_config_root / "excluded.yaml").read_text() == "a: 1\n"
 
     def test_fake_secrets_become_the_staged_secrets_when_there_are_no_real_ones(self, ha_config_root: Path, staging_area: Path) -> None:
         (ha_config_root / "fakesecrets.yaml").write_bytes(b"token: fake\r\n")
@@ -328,7 +359,7 @@ class TestStagedConfiguration:
         staged = self.stage(exclude_files=["fakesecrets.yaml"])
 
         assert not (staged / "secrets.yaml").exists()
-        assert not (staged / "fakesecrets.yaml").exists()
+        assert (staged / "fakesecrets.yaml").read_bytes() == b""
         assert not (ha_config_root / "secrets.yaml").exists()
         assert (ha_config_root / "fakesecrets.yaml").read_text() == "token: fake\n"
 

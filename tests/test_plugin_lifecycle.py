@@ -129,7 +129,7 @@ class TestIniOptions:
         result.assert_outcomes(passed=1)
         assert any(name.startswith("_harness_persistent_entities_") for name in staged.files[0])
 
-    def test_exclusions_keep_the_named_files_out_of_the_deployed_configuration(self, downstream: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> None:
+    def test_exclusions_deploy_the_named_yaml_files_as_empty_files(self, downstream: pytest.Pytester, fake_docker_cli: FakeDockerCli) -> None:
         packages = downstream.path / "home_assistant" / "packages"
         packages.mkdir()
         (packages / "kept.yaml").write_text("{}\n")
@@ -142,7 +142,7 @@ class TestIniOptions:
 
         result.assert_outcomes(passed=1)
         assert "packages/kept.yaml" in staged.files[0]
-        assert "packages/excluded.yaml" not in staged.files[0]
+        assert "packages/excluded.yaml" in staged.files[0]
 
 
 class TestImageOverride:
