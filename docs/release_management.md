@@ -48,3 +48,7 @@ dev = [
 ## 🔄 Continuous integration
 
 The CI workflow runs on every pull request and push to `main`. Its `✅ Checks` job runs `./run_checks.sh` and uploads `coverage.xml`, `🔍 SonarQube Scan` analyses it, and `🚦 Required Checks` is the gate the org checks ruleset requires.
+
+On pull requests, the scan waits for the SonarQube quality gate, so `🚦 Required Checks` covers Sonar's verdict as well as the scan. The scan is capped at 5 minutes; if the verdict arrives later, use **Re-run failed jobs**. On pushes to `main` the scan does not wait, so a failed gate does not block later jobs.
+
+The `🤖 Auto-Merge` job runs last. It needs `🚦 Required Checks` to succeed, then calls the reusable workflow in `HeadlessTarry/.github`, which approves and merges (or enables auto-merge on) a Dependabot pull request. It is skipped on human pull requests and on pushes to `main`.
