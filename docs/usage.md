@@ -76,7 +76,7 @@ What happens to an excluded file depends on what it is:
 - Your own configuration directory is never modified.
 
 A directory include such as `!include_dir_list` or `!include_dir_merge_named` over a folder that holds an excluded `.yaml`
-file reads that empty file, where it used to find no file there.
+file reads that empty file along with the folder's other files.
 
 ## 🔑 Secrets
 

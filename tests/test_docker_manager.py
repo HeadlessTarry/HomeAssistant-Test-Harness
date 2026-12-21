@@ -265,11 +265,11 @@ class TestStagedConfiguration:
     @pytest.mark.parametrize(
         ("patterns", "emptied", "left_out", "kept"),
         [
-            (["automations/test_automation.yaml"], ["automations/test_automation.yaml"], [], ["automations/keep_automation.yaml", "configuration.yaml"]),
+            (["automations/test_automation.yaml"], ["automations/test_automation.yaml"], [], ["automations/keep_automation.yaml"]),
             (["automations/*.yaml"], ["automations/test_automation.yaml", "automations/keep_automation.yaml"], [], ["automations/notes.txt"]),
             (["automations/test_automation.yaml", "automations/notes.txt"], ["automations/test_automation.yaml"], ["automations/notes.txt"], ["automations/keep_automation.yaml"]),
             (["automations/notes.txt"], [], ["automations/notes.txt"], ["automations/test_automation.yaml"]),
-            (["secrets.yaml"], ["secrets.yaml"], [], ["configuration.yaml"]),
+            (["secrets.yaml"], ["secrets.yaml"], [], ["automations/keep_automation.yaml"]),
             (["nonexistent/path.yaml"], [], ["nonexistent/path.yaml"], ["automations/test_automation.yaml", "secrets.yaml"]),
             ([], [], [], ["automations/test_automation.yaml", "secrets.yaml"]),
         ],
@@ -290,7 +290,7 @@ class TestStagedConfiguration:
         for path in left_out:
             assert not (staged / path).exists(), path
         for path in kept:
-            assert (staged / path).read_text() != "", path
+            assert (staged / path).read_bytes() == (ha_config_root / path).read_bytes(), path
 
     def test_an_excluded_folder_is_left_out_with_the_yaml_files_inside_it(self, ha_config_root: Path, staging_area: Path) -> None:
         (ha_config_root / "packages" / "nested").mkdir(parents=True)

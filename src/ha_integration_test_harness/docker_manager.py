@@ -256,18 +256,25 @@ class DockerComposeManager:
 
         for directory, subdirs, files in os.walk(self._ha_config_root):
             dir_path = Path(directory)
-            at_root = dir_path == self._ha_config_root
             # Prune what staging leaves out entirely, so nothing inside it is emptied into existence.
-            subdirs[:] = [name for name in subdirs if not (at_root and name in _NEVER_STAGED) and not self._should_exclude_file(dir_path / name)]
+            subdirs[:] = [name for name in subdirs if not self._is_left_out_of_staging(dir_path / name)]
 
             for name in files:
                 source = dir_path / name
-                if source.suffix.lower() != ".yaml" or (at_root and name in _NEVER_STAGED) or not self._should_exclude_file(source):
+                if source.suffix.lower() != ".yaml" or not self._should_exclude_file(source) or self._is_never_staged(source):
                     continue
                 staged = staging_dir / source.relative_to(self._ha_config_root)
                 if not staged.exists():
                     staged.write_bytes(b"")
                     logger.debug(f"Staged excluded YAML file as an empty file: {source}")
+
+    def _is_never_staged(self, path: Path) -> bool:
+        """Return True for a top-level config entry that staging never copies (see ``_NEVER_STAGED``)."""
+        return path.parent == self._ha_config_root and path.name in _NEVER_STAGED
+
+    def _is_left_out_of_staging(self, path: Path) -> bool:
+        """Return True when staging leaves ``path`` out entirely, either never copied or excluded."""
+        return self._is_never_staged(path) or self._should_exclude_file(path)
 
     @staticmethod
     def _stage_fake_secrets(staging_dir: Path) -> None:
