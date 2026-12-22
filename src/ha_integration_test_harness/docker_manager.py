@@ -476,11 +476,16 @@ class DockerComposeManager:
             raise PersistentEntityError(f"Failed to patch configuration.yaml with persistent entities: {e}") from e
 
     @staticmethod
-    def _block_end_line(node: yaml.Node) -> int:
-        """Return the line index at which to insert content after a YAML block node."""
+    def _block_end_line(lines: list[str], node: yaml.Node) -> int:
+        """Return the line index at which to insert content after a YAML block node.
+
+        A block node's end mark sits on the next token. When only indentation precedes it, that
+        line belongs to what follows the node, so the content goes before it.
+        """
         end_line: int = node.end_mark.line
         end_col: int = node.end_mark.column
-        return end_line if end_col == 0 else end_line + 1
+        node_ends_on_line = end_col > 0 and lines[end_line][:end_col].strip() != ""
+        return end_line + 1 if node_ends_on_line else end_line
 
     def _patch_packages_in_mapping(self, content: str, ha_mapping_node: yaml.MappingNode, entities_filename: str) -> str | None:
         """Find and patch the packages key in a homeassistant block mapping.
@@ -516,7 +521,7 @@ class DockerComposeManager:
         if pkg_key_node is None:
             # No packages key — derive child indentation from existing children, or default to parent col+2.
             child_col = ha_mapping_node.value[0][0].start_mark.column if ha_mapping_node.value else ha_mapping_node.start_mark.column + 2
-            insert_at = self._block_end_line(ha_mapping_node)
+            insert_at = self._block_end_line(lines, ha_mapping_node)
             lines.insert(insert_at, f"{' ' * child_col}packages:")
             lines.insert(insert_at + 1, f"{' ' * (child_col + 2)}test_harness: !include {entities_filename}")
         elif isinstance(pkg_val_node, yaml.MappingNode):
@@ -545,7 +550,7 @@ class DockerComposeManager:
                     if isinstance(key_node, yaml.ScalarNode) and key_node.value == "test_harness":
                         return None
                 lines.insert(
-                    self._block_end_line(pkg_val_node),
+                    self._block_end_line(lines, pkg_val_node),
                     f"{' ' * pkg_child_col}test_harness: !include {entities_filename}",
                 )
         elif isinstance(pkg_val_node, yaml.ScalarNode) and pkg_val_node.tag == "tag:yaml.org,2002:null":
