@@ -460,7 +460,7 @@ class TestStagedConfiguration:
             "  customize:\n    light.porch:\n      friendly_name: Porch\n",
             "\n  # Location\n\n  country: GB\n",
         ],
-        ids=["scalar", "list", "mapping", "after comments and blank lines"],
+        ids=["scalar", "list", "mapping", "scalar after comments and blank lines"],
     )
     def test_persistent_entities_join_packages_that_another_key_follows(self, ha_config_root: Path, staging_area: Path, after_packages: str) -> None:
         original = f"homeassistant:\n  packages:\n    heating: !include heating.yaml\n{after_packages}"
@@ -475,8 +475,24 @@ class TestStagedConfiguration:
             "homeassistant:\n  packages:\n  country: GB\n",
             "homeassistant:\n  packages: {heating: !include heating.yaml}\n  country: GB\n",
             "homeassistant:\n  country: GB\nlogger:\n  default: info\n",
+            "homeassistant:\n  packages:\n    heating: !include heating.yaml",
+            "homeassistant:\n  packages: ~\n  country: GB\n",
+            "homeassistant:\n  packages: null  # none yet\n",
+            "homeassistant:\n  packages:\n    ~\n  country: GB\n",
+            "homeassistant: ~\nlogger:\n  default: info\n",
         ],
-        ids=["last key", "before a top-level key", "empty before a key", "flow style before a key", "missing"],
+        ids=[
+            "last key",
+            "before a top-level key",
+            "empty before a key",
+            "flow style before a key",
+            "missing",
+            "last key without a newline",
+            "tilde before a key",
+            "null with a comment",
+            "tilde on its own line",
+            "homeassistant tilde",
+        ],
     )
     def test_persistent_entities_join_packages_of_every_other_shape(self, ha_config_root: Path, staging_area: Path, original: str) -> None:
         self.assert_only_the_harness_package_is_added(ha_config_root, original)
@@ -495,24 +511,28 @@ class TestStagedConfiguration:
     def test_persistent_entities_join_packages_in_an_included_homeassistant_file(self, ha_config_root: Path, staging_area: Path, original: str) -> None:
         (ha_config_root / "configuration.yaml").write_text("homeassistant: !include core.yaml\n")
         (ha_config_root / "core.yaml").write_text(original)
+
+        staged, entities_filename = self.stage_with_entities(ha_config_root)
+
+        assert parse_config((staged / "core.yaml").read_text()) == with_harness_package(parse_config(original), entities_filename)
+
+    def stage_with_entities(self, ha_config_root: Path) -> tuple[Path, str]:
+        """Stage with a persistent entities file, returning the staged directory and the file's name there."""
         entities = ha_config_root.parent / "entities.yaml"
         entities.write_text("input_boolean:\n  flag:\n")
 
         staged = self.stage(persistent_entities_path=str(entities))
 
         [included] = staged.glob("_harness_persistent_entities_*.yaml")
-        assert parse_config((staged / "core.yaml").read_text()) == with_harness_package(parse_config(original), included.name)
+        return staged, included.name
 
     def assert_only_the_harness_package_is_added(self, ha_config_root: Path, original: str) -> None:
         (ha_config_root / "configuration.yaml").write_text(original)
-        entities = ha_config_root.parent / "entities.yaml"
-        entities.write_text("input_boolean:\n  flag:\n")
 
-        staged = self.stage(persistent_entities_path=str(entities))
+        staged, entities_filename = self.stage_with_entities(ha_config_root)
 
-        [included] = staged.glob("_harness_persistent_entities_*.yaml")
         expected = parse_config(original)
-        expected["homeassistant"] = with_harness_package(expected["homeassistant"], included.name)
+        expected["homeassistant"] = with_harness_package(expected["homeassistant"] or {}, entities_filename)
         expected["ha_test_harness"] = None
         assert parse_config((staged / "configuration.yaml").read_text()) == expected
 

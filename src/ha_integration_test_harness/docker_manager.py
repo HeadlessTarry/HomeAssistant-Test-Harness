@@ -451,6 +451,7 @@ class DockerComposeManager:
                     return
                 elif isinstance(ha_val_node, yaml.ScalarNode) and ha_val_node.tag == "tag:yaml.org,2002:null":
                     # homeassistant: with no value — insert packages block after the key line.
+                    self._erase_null_literal(lines, ha_val_node)
                     ha_indent: int = ha_key_node.start_mark.column
                     child_col = ha_indent + 2
                     insert_at = ha_key_node.start_mark.line + 1
@@ -486,6 +487,13 @@ class DockerComposeManager:
         end_col: int = node.end_mark.column
         node_ends_on_line = end_col > 0 and lines[end_line][:end_col].strip() != ""
         return end_line + 1 if node_ends_on_line else end_line
+
+    @staticmethod
+    def _erase_null_literal(lines: list[str], node: yaml.ScalarNode) -> None:
+        """Remove a written-out null (``~`` or ``null``) so that a block mapping can take its place."""
+        if node.value:
+            line = lines[node.start_mark.line]
+            lines[node.start_mark.line] = (line[: node.start_mark.column] + line[node.end_mark.column :]).rstrip()
 
     def _patch_packages_in_mapping(self, content: str, ha_mapping_node: yaml.MappingNode, entities_filename: str) -> str | None:
         """Find and patch the packages key in a homeassistant block mapping.
@@ -555,6 +563,7 @@ class DockerComposeManager:
                 )
         elif isinstance(pkg_val_node, yaml.ScalarNode) and pkg_val_node.tag == "tag:yaml.org,2002:null":
             # packages: is present but empty — insert test_harness after the packages: line.
+            self._erase_null_literal(lines, pkg_val_node)
             lines.insert(
                 pkg_key_node.start_mark.line + 1,
                 f"{' ' * (pkg_key_node.start_mark.column + 2)}test_harness: !include {entities_filename}",
