@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import requests
+import yaml
 
 from ha_integration_test_harness.docker_manager import DockerComposeManager
 from ha_integration_test_harness.exceptions import DockerError, PersistentEntityError
@@ -47,6 +48,23 @@ def broken_docker_cli(docker_cli: FakeDockerCli) -> FakeDockerCli:
     docker_cli.on("docker", "logs", stdout="Home Assistant is stuck")
     docker_cli.on_compose("up", stderr="container run-homeassistant-1 is unhealthy", returncode=1)
     return docker_cli
+
+
+class _ConfigLoader(yaml.SafeLoader):
+    """Loads Home Assistant YAML, keeping each tagged value such as !include as a (tag, value) pair."""
+
+
+_ConfigLoader.add_multi_constructor("!", lambda loader, suffix, node: (f"!{suffix}", node.value))
+
+
+def parse_config(text: str) -> Any:
+    return yaml.load(text, Loader=_ConfigLoader)  # noqa: S506  # a SafeLoader subclass
+
+
+def with_harness_package(homeassistant: dict[str, Any], entities_filename: str) -> dict[str, Any]:
+    """The ``homeassistant:`` block as it should be once the persistent entities package is added."""
+    packages = {**(homeassistant.get("packages") or {}), "test_harness": ("!include", entities_filename)}
+    return {**homeassistant, "packages": packages}
 
 
 class TestStart:
@@ -433,6 +451,90 @@ class TestStagedConfiguration:
         assert len(included) == 1
         assert included[0].read_text() == "input_boolean:\n  flag:\n"
         assert f"test_harness: !include {included[0].name}" in (staged / "configuration.yaml").read_text()
+
+    @pytest.mark.parametrize(
+        "after_packages",
+        [
+            "  country: GB\n",
+            "  allowlist_external_dirs:\n    - /config\n",
+            "  customize:\n    light.porch:\n      friendly_name: Porch\n",
+            "\n  # Location\n\n  country: GB\n",
+        ],
+        ids=["scalar", "list", "mapping", "scalar after comments and blank lines"],
+    )
+    def test_persistent_entities_join_packages_that_another_key_follows(self, ha_config_root: Path, staging_area: Path, after_packages: str) -> None:
+        original = f"homeassistant:\n  packages:\n    heating: !include heating.yaml\n{after_packages}"
+
+        self.assert_only_the_harness_package_is_added(ha_config_root, original)
+
+    @pytest.mark.parametrize(
+        "original",
+        [
+            "homeassistant:\n  packages:\n    heating: !include heating.yaml\n",
+            "homeassistant:\n  packages:\n    heating: !include heating.yaml\nlogger:\n  default: info\n",
+            "homeassistant:\n  packages:\n  country: GB\n",
+            "homeassistant:\n  packages: {heating: !include heating.yaml}\n  country: GB\n",
+            "homeassistant:\n  country: GB\nlogger:\n  default: info\n",
+            "homeassistant:\n  packages:\n    heating: !include heating.yaml",
+            "homeassistant:\n  packages: ~\n  country: GB\n",
+            "homeassistant:\n  packages: null  # none yet\n",
+            "homeassistant:\n  packages:\n    ~\n  country: GB\n",
+            "homeassistant: ~\nlogger:\n  default: info\n",
+        ],
+        ids=[
+            "last key",
+            "before a top-level key",
+            "empty before a key",
+            "flow style before a key",
+            "missing",
+            "last key without a newline",
+            "tilde before a key",
+            "null with a comment",
+            "tilde on its own line",
+            "homeassistant tilde",
+        ],
+    )
+    def test_persistent_entities_join_packages_of_every_other_shape(self, ha_config_root: Path, staging_area: Path, original: str) -> None:
+        self.assert_only_the_harness_package_is_added(ha_config_root, original)
+
+    @pytest.mark.parametrize(
+        "original",
+        [
+            "packages:\n  heating: !include heating.yaml\ncountry: GB\n",
+            "packages:\n  heating: !include heating.yaml\n",
+            "packages:\n  heating: !include heating.yaml",
+            "country: GB\n",
+            "country: GB",
+        ],
+        ids=["before a key", "last key", "last key without a newline", "missing", "missing without a newline"],
+    )
+    def test_persistent_entities_join_packages_in_an_included_homeassistant_file(self, ha_config_root: Path, staging_area: Path, original: str) -> None:
+        (ha_config_root / "configuration.yaml").write_text("homeassistant: !include core.yaml\n")
+        (ha_config_root / "core.yaml").write_text(original)
+
+        staged, entities_filename = self.stage_with_entities(ha_config_root)
+
+        assert parse_config((staged / "core.yaml").read_text()) == with_harness_package(parse_config(original), entities_filename)
+
+    def stage_with_entities(self, ha_config_root: Path) -> tuple[Path, str]:
+        """Stage with a persistent entities file, returning the staged directory and the file's name there."""
+        entities = ha_config_root.parent / "entities.yaml"
+        entities.write_text("input_boolean:\n  flag:\n")
+
+        staged = self.stage(persistent_entities_path=str(entities))
+
+        [included] = staged.glob("_harness_persistent_entities_*.yaml")
+        return staged, included.name
+
+    def assert_only_the_harness_package_is_added(self, ha_config_root: Path, original: str) -> None:
+        (ha_config_root / "configuration.yaml").write_text(original)
+
+        staged, entities_filename = self.stage_with_entities(ha_config_root)
+
+        expected = parse_config(original)
+        expected["homeassistant"] = with_harness_package(expected["homeassistant"] or {}, entities_filename)
+        expected["ha_test_harness"] = None
+        assert parse_config((staged / "configuration.yaml").read_text()) == expected
 
     def test_an_existing_harness_component_is_replaced_with_a_warning(self, ha_config_root: Path, staging_area: Path, caplog: pytest.LogCaptureFixture) -> None:
         stale = ha_config_root / "custom_components" / "ha_test_harness"
