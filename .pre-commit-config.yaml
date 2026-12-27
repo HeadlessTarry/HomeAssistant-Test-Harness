@@ -34,7 +34,7 @@ repos:
       - id: shellcheck
         args: [--external-sources, --enable=require-double-brackets, --enable=add-default-case]
   - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.14.1-1
+    rev: v3.15.0-1
     hooks:
       - id: shfmt
         args: [--write]
