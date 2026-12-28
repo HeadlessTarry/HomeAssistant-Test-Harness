@@ -26,6 +26,10 @@ home_assistant.given_an_ai_task_response(data: Any = <default>, error: str | Non
 home_assistant.get_ai_task_calls(task_name: str | None = None) -> list[dict]
 home_assistant.assert_ai_task_called(task_name: str | None = None, instructions: str | None = None, instructions_containing: str | Sequence[str] | None = None, entity_id: str | None = None, structure: dict | None = None, timeout: int = 5) -> None
 home_assistant.clean_up_ai_task() -> None
+home_assistant.given_a_rest_command_response(action: str, *responses: RestCommandResponse, when_url: str | None = None, when_headers: dict[str, str] | None = None, when_body: dict | str | None = None) -> None
+home_assistant.get_rest_command_calls(action: str | None = None) -> list[dict]
+home_assistant.assert_rest_command_called(action: str, url: str | None = None, headers: dict[str, str] | None = None, body: dict | str | None = None, timeout: int = 5) -> None
+home_assistant.clean_up_rest_commands() -> None
 ```
 
 ## Usage
@@ -366,6 +370,74 @@ home_assistant.assert_ai_task_called(task_name="Weather summary", instructions_c
 ### `clean_up_ai_task()`
 
 Clears the AI task stub, discards the recorded AI task calls, and ends every `ai_task.generate_data` call still waiting on its delay with `HomeAssistantError("AI task stub cleared by test rollback")`, so a stale response cannot reach the next test.
+This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
+
+## REST commands
+
+Home Assistant cannot reach the internet, so a `rest_command` action with no stub fails with a connection error.
+A test chooses its responses with a REST command stub, and reads or asserts the requests it made.
+The real `rest_command` handler still runs, so the command's URL, header and payload templates render.
+
+### `given_a_rest_command_response(action, *responses, when_url=None, when_headers=None, when_body=None)`
+
+Declares a REST command stub for the current test. Responses are used in order, and the last one repeats until test rollback.
+
+```python
+from ha_integration_test_harness import RestCommandResponse
+
+home_assistant.given_a_rest_command_response(
+    "rest_command.list_issues",
+    RestCommandResponse(content=[]),
+    RestCommandResponse(content=[{"number": 12}]),
+)
+home_assistant.given_a_rest_command_response(
+    "rest_command.get_issue",
+    RestCommandResponse(status=500, content="oops"),
+    when_url="https://api.github.com/repos/o/r/issues/12",
+)
+```
+
+A `RestCommandResponse` is either:
+
+- `status` (default 200), `content` (default `""`) and `headers`. Dict, list and other non-string content arrives in the automation as parsed JSON; a string arrives as text. A non-200 status is a normal response.
+- `error`: `"timeout"` or `"connection"`. The request fails, and Home Assistant raises its own `rest_command` error. It cannot be combined with the others.
+
+The conditions are optional, and every one given must match the request as the command rendered it:
+
+- **when_url**: The full URL, exactly, either as the command renders it or as it is sent. The two differ where sending re-encodes the URL, such as a space in a query.
+- **when_headers**: Only the headers listed are checked. Names ignore case; values match exactly.
+- **when_body**: A dict matches as a recursive subset of the JSON body, with lists compared exactly. A string matches the whole body exactly.
+
+An action can have several stubs. The most recently declared match wins, and each stub keeps its own place in its sequence.
+Declaring the same action and conditions again replaces the earlier stub and restarts its sequence.
+When an action has stubs and none matches, the call raises `HomeAssistantError` and logs the request and the conditions tried, with header names only.
+
+The action must exist in the configuration under test. Raises `HomeAssistantClientError` naming the action otherwise, and `ValueError` when no response is given.
+Stubs and recording survive `rest_command.reload`.
+
+### `get_rest_command_calls(action=None)`
+
+Returns every request made through a `rest_command` action since the test began, in call order, stubbed or not, whatever its outcome.
+A call whose template fails to render makes no request and is not recorded.
+
+- **action**: Only return the calls of this action.
+
+Each call is a dict with `action`, `method`, `url`, `headers`, `body` (text, or `None`) and `time`, a `datetime` from Home Assistant's clock, so it follows the time machine.
+`url` is the URL as it is sent, percent-encoded. `headers` holds the values, secrets included.
+
+### `assert_rest_command_called(action, url=None, headers=None, body=None, timeout=5)`
+
+Polls every second until one recorded call matches every param passed, by the same rules as the `when_*` conditions.
+Raises `AssertionError` when none does. The message describes the query and lists every recorded REST command call, with header names only.
+To check how many calls were made, use `len(home_assistant.get_rest_command_calls(...))`.
+
+```python
+home_assistant.assert_rest_command_called("rest_command.add_comment", body={"body": "hello"})
+```
+
+### `clean_up_rest_commands()`
+
+Removes the REST command stubs and discards the recorded calls.
 This method is called automatically by the test harness after each test function, so you typically don't need to call it manually.
 
 ## EntityBuilder

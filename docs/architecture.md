@@ -46,6 +46,8 @@ Docker publishes no host port for a container attached only to internal networks
 
 An outbound call from the configuration under test fails quickly and locally. For a `rest_command`, Home Assistant logs `Cannot connect to host <host>:443 ... DNS server returned general failure`. See the `examples/test_network_isolation.py` example and [Troubleshooting](troubleshooting.md#outbound-calls-fail-with-a-dns-error).
 
+To give a `rest_command` a response instead, declare a [REST command stub](home-assistant-fixture.md#rest-commands).
+
 Traffic between the containers of one Compose project is not blocked. Each project has its own networks, so parallel runs stay isolated from each other.
 
 ## Startup Sequence

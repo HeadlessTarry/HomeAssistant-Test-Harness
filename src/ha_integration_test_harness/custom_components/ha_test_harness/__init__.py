@@ -23,6 +23,10 @@ WebSocket commands exposed:
   ha_test_harness/ai_task/get       - Return the ai_task.generate_data calls recorded since the last reset.
   ha_test_harness/ai_task/reset     - Clear the AI task stub, end the calls waiting on its delay and discard
                                       the recorded calls.
+  ha_test_harness/rest_command/stub  - Declare a REST command stub for one rest_command action
+                                      (see ``rest_command.py``).
+  ha_test_harness/rest_command/get   - Return the REST command calls recorded since the last reset.
+  ha_test_harness/rest_command/reset - Remove every REST command stub and discard the recorded calls.
 """
 
 from __future__ import annotations
@@ -67,6 +71,7 @@ from .entity import (
     VirtualToggleEntity,
 )
 from .notifications import async_setup_notifications
+from .rest_command import async_setup_rest_command
 
 DOMAIN = "ha_test_harness"
 SUPPORTED_DOMAINS = ["sensor", "binary_sensor", "switch", "light", "media_player", "select", "cover", "alarm_control_panel", "person"]
@@ -125,6 +130,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_notifications(hass)
 
     async_setup_ai_task(hass)
+
+    async_setup_rest_command(hass)
 
     _LOGGER.info("[ha_test_harness] Integration loaded")
     return True

@@ -7,6 +7,7 @@ Public Classes:
     DockerComposeManager: Manages Docker container lifecycle and file I/O.
     HomeAssistant: Client for Home Assistant API interactions.
     TimeMachine: Manages time manipulation for deterministic testing.
+    RestCommandResponse: One response of a REST command stub.
     ContainerInfo: Information about a running Docker container.
 
 Exceptions:
@@ -31,6 +32,7 @@ from .exceptions import (
     TimeMachineError,
 )
 from .homeassistant_client import HomeAssistant
+from .rest_command import RestCommandResponse
 from .time_machine import TimeMachine
 
 try:
@@ -50,6 +52,7 @@ __all__ = [
     "HomeAssistantClientError",
     "HomeAssistantTimeoutError",
     "IntegrationTestError",
+    "RestCommandResponse",
     "TimeMachine",
     "TimeMachineError",
 ]

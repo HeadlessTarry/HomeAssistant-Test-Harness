@@ -54,7 +54,7 @@ State set via `set_state()` on any entity (virtual or real). Automatically rolle
 _Avoid_: Synthetic state, fake state, test state
 
 **Test rollback**:
-The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed. The AI task stub is cleared, AI task calls still waiting on its delay end with an error, and AI task calls recorded during the test are discarded.
+The automatic cleanup that occurs after each test. Virtual entities are destroyed; real and session-scoped entities have their state and config restored to pre-test values, and areas have their floor restored. Notifications recorded during the test are discarded, persistent notifications are dismissed, and notify stubs are removed. The AI task stub is cleared, AI task calls still waiting on its delay end with an error, and AI task calls recorded during the test are discarded. REST command stubs are removed, and REST command calls recorded during the test are discarded.
 _Avoid_: Cleanup, teardown, reset
 
 **Notification**:
@@ -92,6 +92,15 @@ _Avoid_: AI mock, fake AI
 A call that the configuration under test makes to `ai_task.generate_data` during a test, as the test harness records it: its task name, instructions, entity, structure and attachments, in the order the calls were made.
 It records what the configuration asked, not what the AI task stub answered, and it is recorded even when the call is still waiting or ends in an error.
 _Avoid_: AI request, prompt
+
+**REST command stub**:
+The responses a test chooses for one `rest_command` action in the configuration under test, given in order with the last one repeating, and optionally only for requests that match a URL, headers or body.
+It applies until test rollback.
+_Avoid_: Mock response, fake API
+
+**REST command call**:
+A request that the configuration under test makes through a `rest_command` action during a test, as the test harness records it: the action, and the rendered method, URL, headers and body, in the order the requests were made.
+_Avoid_: HTTP call, API call
 
 **Deploying configuration**:
 Copying HA config files (automations, templates, scripts, session-scoped entity definitions) into the Docker instance during startup, so HA reads them on initialization.
