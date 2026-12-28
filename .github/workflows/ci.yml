@@ -84,7 +84,7 @@ jobs:
     needs: [required-checks]
     # Without this, a job skipped by its own `if:` would also skip this one, although the gate passes.
     if: ${{ !cancelled() && needs.required-checks.result == 'success' }}
-    uses: HeadlessTarry/.github/.github/workflows/auto-merge.yml@4e7492f26cf9db491c12cecb6aeb098c6835fd13
+    uses: HeadlessTarry/.github/.github/workflows/auto-merge.yml@fc306f34fceb276ab765917986c4c6e969a921a9
     permissions: {}
     secrets:
       AUTO_PRS_PRIVATE_KEY: ${{ secrets.AUTO_PRS_PRIVATE_KEY }}
