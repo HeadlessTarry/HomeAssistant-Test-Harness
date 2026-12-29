@@ -85,7 +85,8 @@ HA also logs this for its own calls, such as `homeassistant_alerts` fetching fro
 
 **Solution:**
 
-- To test an automation that makes an outbound call, assert on the failure, or replace the call in the configuration under test.
+- To test an automation that calls a `rest_command`, declare a [REST command stub](home-assistant-fixture.md#rest-commands).
+- To test any other outbound call, assert on the failure, or replace the call in the configuration under test.
 - If the error appears for a host inside the Compose project, check the diagnostics' **DOCKER NETWORK STATE** section, which lists every network the project uses.
 
 ### Shell Script Line Ending Errors (Windows)

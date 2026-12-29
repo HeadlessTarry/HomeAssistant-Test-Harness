@@ -298,6 +298,8 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
       notifications and remove notify stubs declared via ``given_a_notify_action()``.
     - Calls ``clean_up_ai_task()`` to clear the AI task stub declared via ``given_an_ai_task_response()``,
       end the ``ai_task.generate_data`` calls still waiting on its delay and discard the recorded AI task calls.
+    - Calls ``clean_up_rest_commands()`` to remove the REST command stubs declared via
+      ``given_a_rest_command_response()`` and discard the recorded REST command calls.
 
     Tests don't need to explicitly request this fixture.
 
@@ -332,4 +334,7 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
                     try:
                         home_assistant.clean_up_notifications()
                     finally:
-                        home_assistant.clean_up_ai_task()
+                        try:
+                            home_assistant.clean_up_ai_task()
+                        finally:
+                            home_assistant.clean_up_rest_commands()

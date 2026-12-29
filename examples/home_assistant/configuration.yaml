@@ -119,6 +119,30 @@ script:
         data:
           value: "{{ ai.data if ai is defined else 'ai failed' }}"
 
+  # Reads the issue list, and reads it again five minutes later when the issue is not yet listed.
+  # Used by test_rest_command_stub.py.
+  example_rest_find_issue:
+    alias: "Example - Find an issue in a delayed listing"
+    sequence:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.rest_find_result
+        data:
+          value: searching
+      - action: rest_command.example_list_issues
+        response_variable: listing
+      - if: "{{ listing.content | selectattr('number', 'eq', 12) | list | count == 0 }}"
+        then:
+          - delay: "00:05:00"
+          - action: rest_command.example_list_issues
+            response_variable: listing
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.rest_find_result
+        data:
+          value: >-
+            {{ listing.status }} {{ listing.headers['X-Page'] }} {{ listing.content | selectattr('number', 'eq', 12) | map(attribute='title') | join }}
+
   example_ai_task_race:
     alias: "Example - Race the AI against a timeout"
     fields:
@@ -403,10 +427,29 @@ automation:
         target:
           entity_id: light.delay_bug_test_light
 
-# An outbound HTTPS call to a public host. Used by test_network_isolation.py to prove the
-# Home Assistant container has no route to the internet.
 rest_command:
+  # An outbound HTTPS call to a public host. Used by test_network_isolation.py to prove the
+  # Home Assistant container has no route to the internet.
   example_outbound_call:
     url: "https://api.github.com/zen"
     method: get
     timeout: 5
+
+  # Calls an issue tracker. Used by test_rest_command_stub.py, which stubs their responses.
+  example_list_issues:
+    url: "https://api.github.com/repos/example/repo/issues"
+  example_get_issue:
+    url: "https://api.github.com/repos/example/repo/issues/{{ number }}"
+  example_add_comment:
+    url: "https://api.github.com/repos/example/repo/issues/{{ number }}/comments"
+    method: post
+    headers:
+      Authorization: "Bearer {{ token }}"
+    payload: "{{ {'body': text} | to_json }}"
+    content_type: "application/json"
+  example_unverified_call:
+    url: "https://unverified.example.com/"
+    verify_ssl: false
+  example_old_cipher_call:
+    url: "https://old-cipher.example.com/"
+    insecure_cipher: true

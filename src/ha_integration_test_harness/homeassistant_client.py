@@ -14,10 +14,11 @@ from zoneinfo import ZoneInfo
 import requests
 import websocket
 
-from . import ai_task_calls
+from . import ai_task_calls, rest_command
 from .entity_builder import EntityBuilder
 from .exceptions import HomeAssistantClientError, HomeAssistantTimeoutError
 from .notifications import CLEAR_MESSAGE, describe_query, describe_recorded, matches, tag_of
+from .rest_command import RestCommandResponse
 
 logger = logging.getLogger(__name__)
 
@@ -1938,6 +1939,122 @@ class HomeAssistant:
             HomeAssistantClientError: If the clear fails.
         """
         self._ws_extract_result(self._ws_send_receive({"id": 1, "type": "ha_test_harness/ai_task/reset"}), "clear AI task stub")
+
+    def given_a_rest_command_response(
+        self,
+        action: str,
+        *responses: RestCommandResponse,
+        when_url: str | None = None,
+        when_headers: dict[str, str] | None = None,
+        when_body: dict[str, Any] | str | None = None,
+    ) -> None:
+        """Declare a REST command stub for the current test: the responses a ``rest_command`` action receives.
+
+        The real ``rest_command`` handler runs, so the command's URL, header and payload templates render, but
+        the request is answered by the stub and never leaves Home Assistant. Responses are used in order, and
+        the last one repeats until test rollback.
+
+        Every condition given must match the request as the command rendered it. An action can have several
+        stubs: the most recently declared match wins, and each stub keeps its own place in its sequence.
+        Declaring the same action and conditions again replaces the earlier stub and restarts its sequence.
+        When an action has stubs and none matches, the call raises ``HomeAssistantError``.
+
+        Args:
+            action: A ``rest_command`` action of the configuration under test (e.g. ``"rest_command.list_issues"``).
+            responses: At least one :class:`RestCommandResponse`.
+            when_url: The full URL, exactly.
+            when_headers: Headers the request must carry. Only these are checked; names ignore case and
+                values match exactly.
+            when_body: A dict matches as a recursive subset of the JSON body, with lists compared exactly. A
+                string matches the whole body exactly.
+
+        Raises:
+            ValueError: If no response is given.
+            HomeAssistantClientError: If the action is not a ``rest_command`` action of the configuration
+                under test, or Home Assistant otherwise refuses the declaration.
+        """
+        if not responses:
+            raise ValueError(f"Give at least one response for the REST command stub of {action}")
+        command = {
+            "id": 1,
+            "type": "ha_test_harness/rest_command/stub",
+            "action": action,
+            "responses": [response.to_wire() for response in responses],
+            **rest_command.conditions_to_wire(when_url, when_headers, when_body),
+        }
+        self._ws_extract_result(self._ws_send_receive(command), f"declare REST command stub for {action}")
+
+    def get_rest_command_calls(self, action: str | None = None) -> list[dict[str, Any]]:
+        """Return the REST command calls recorded since the test began, in call order.
+
+        Every request made through a ``rest_command`` action is recorded, stubbed or not, whatever its
+        outcome. A call whose template fails to render makes no request, so it is not recorded.
+
+        Args:
+            action: Only return calls of this action (e.g. ``"rest_command.list_issues"``).
+
+        Returns:
+            A list of dicts with ``action``, ``method``, ``url``, ``headers``, ``body`` (text, or ``None``)
+            and ``time`` (a ``datetime`` from Home Assistant's clock, so it follows the time machine).
+            ``headers`` holds the values, secrets included.
+
+        Raises:
+            HomeAssistantClientError: If the WebSocket command fails.
+        """
+        calls, _ = self._query_rest_command_calls({})
+        return [call for call in calls if action is None or call["action"] == action]
+
+    def assert_rest_command_called(
+        self,
+        action: str,
+        url: str | None = None,
+        headers: dict[str, str] | None = None,
+        body: dict[str, Any] | str | None = None,
+        timeout: int = 5,
+    ) -> None:
+        """Assert that a matching REST command call was recorded at some point since the test began.
+
+        Polls every second until one recorded call matches every param passed, by the same rules as the
+        ``when_*`` conditions of :meth:`given_a_rest_command_response`.
+
+        Args:
+            action: The ``rest_command`` action that made the request.
+            url: The full URL, exactly.
+            headers: Headers the request carried; names ignore case and values match exactly.
+            body: A dict subset of the JSON body, or the whole body as a string.
+            timeout: Maximum time to wait in seconds (default: 5).
+
+        Raises:
+            AssertionError: If no call matches within the timeout. The message lists every REST command
+                call recorded in the test, with header names only.
+        """
+        query = {"action": action, **rest_command.conditions_to_wire(url, headers, body)}
+        start_time = time.time()
+        while True:
+            calls, matched = self._query_rest_command_calls(query)
+            if matched:
+                return
+            if time.time() - start_time >= timeout:
+                description = rest_command.describe_query(action, url, headers, body)
+                raise AssertionError(f"No REST command call to {description} was made within {timeout}s.\n{rest_command.describe_recorded(calls)}")
+            time.sleep(1)
+
+    def _query_rest_command_calls(self, query: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+        """Return every recorded REST command call, and whether one of them matches ``query``."""
+        response = self._ws_send_receive({"id": 1, "type": "ha_test_harness/rest_command/get", **query})
+        result = self._ws_extract_result(response, "get REST command calls")
+        return [{**call, "time": datetime.fromisoformat(call["time"])} for call in result["calls"]], result["matched"]
+
+    def clean_up_rest_commands(self) -> None:
+        """Remove every REST command stub and discard the recorded REST command calls.
+
+        This method is called automatically after each test function completes. It always contacts Home
+        Assistant, because a call can be recorded without the test declaring a stub.
+
+        Raises:
+            HomeAssistantClientError: If the clear fails.
+        """
+        self._ws_extract_result(self._ws_send_receive({"id": 1, "type": "ha_test_harness/rest_command/reset"}), "clear REST command stubs")
 
     def ws_time_set(self, timestamp: str) -> dict[str, Any]:
         """Set the fake time to an absolute ISO 8601 timestamp via WebSocket.

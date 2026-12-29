@@ -61,6 +61,11 @@ input_text:
     name: AI Race Outcome
     initial: ""
     max: 255
+  # Used by test_rest_command_stub.py.
+  rest_find_result:
+    name: REST Find Result
+    initial: ""
+    max: 255
 
 input_select:
   house_mode:
