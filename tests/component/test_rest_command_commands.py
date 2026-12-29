@@ -259,8 +259,9 @@ class TestRecording:
         async def fetch() -> None:
             await async_get_clientsession(rest.hass).get(ISSUES_URL)
 
+        request = fetch()
         with pytest.raises(aiohttp.ClientError):
-            rest.run(fetch())
+            rest.run(request)
 
         assert recorded(rest)["calls"] == []
 

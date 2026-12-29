@@ -264,7 +264,7 @@ def async_setup_rest_command(hass: HomeAssistant) -> None:
             _wrap_action(hass, event.data["service"])
 
     hass.bus.async_listen(EVENT_SERVICE_REGISTERED, registered)
-    for name in list(hass.services.async_services_for_domain(REST_COMMAND)):
+    for name in hass.services.async_services_for_domain(REST_COMMAND):
         _wrap_action(hass, name)
 
     websocket_api.async_register_command(hass, ws_rest_command_stub)
