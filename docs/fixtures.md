@@ -15,6 +15,8 @@ All fixtures are **session-scoped**:
 - **[Home Assistant Fixture](home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, notifications, area/label assignment
 - **[Time Machine Fixture](time-machine-fixture.md)** — When testing time-based automations: forward-only constraint, DST handling, session-scoped persistence, sunrise/sunset presets
 
+The fixtures below are those of the integration test environment. A folder that opts in to the [unit test environment](unit-test-environment.md) gets `home_assistant` and `time_machine` with test scope.
+
 ## `docker` (session scope)
 
 Manages Docker container lifecycle for the entire test session.

@@ -116,19 +116,19 @@ class TestStart:
         assert Path(docker_cli.kwargs[0]["cwd"], "docker-compose.yaml").is_file()
 
     def test_without_an_image_override_leaves_the_compose_default_image(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("HA_IMAGE", raising=False)
+        monkeypatch.setenv("HA_VERSION", "left-over-from-the-shell")
         manager = DockerComposeManager()
 
         manager.start()
 
-        assert "HA_IMAGE" not in docker_cli.kwargs[0]["env"]
+        assert docker_cli.kwargs[0]["env"]["HA_VERSION"] == "stable"
 
     def test_an_image_override_is_what_compose_is_asked_to_run(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
-        manager = DockerComposeManager(ha_image="homeassistant/home-assistant:2026.7")
+        manager = DockerComposeManager(ha_version="2026.7.0")
 
         manager.start()
 
-        assert docker_cli.kwargs[0]["env"]["HA_IMAGE"] == "homeassistant/home-assistant:2026.7"
+        assert docker_cli.kwargs[0]["env"]["HA_VERSION"] == "2026.7.0"
 
     def test_reads_each_container_s_logs_for_diagnostics(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
         manager = DockerComposeManager()

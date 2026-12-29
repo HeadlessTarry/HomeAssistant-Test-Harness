@@ -28,6 +28,27 @@ HA_PROXY_SERVICE = "ha-proxy"
 _NEVER_STAGED = (".storage", "__pycache__")
 
 
+def detect_ha_config_root() -> Path:
+    """Detect the Home Assistant configuration root directory.
+
+    Checks the HOME_ASSISTANT_CONFIG_ROOT environment variable first.
+    If not set, falls back to the 'home_assistant' subdirectory in the
+    current working directory.
+
+    Returns:
+        Path: The detected Home Assistant configuration root directory.
+    """
+    env_var = os.environ.get("HOME_ASSISTANT_CONFIG_ROOT")
+    if env_var:
+        ha_root = Path(env_var)
+        logger.debug(f"Using Home Assistant root from HOME_ASSISTANT_CONFIG_ROOT: {ha_root}")
+        return ha_root
+
+    ha_root = Path.cwd() / "home_assistant"
+    logger.debug(f"HOME_ASSISTANT_CONFIG_ROOT not set, using default 'home_assistant' subdirectory as Home Assistant root: {ha_root}")
+    return ha_root
+
+
 class DockerContainer:
     """Represents a Docker container in the test environment."""
 
@@ -91,7 +112,7 @@ class DockerComposeManager:
     Docker assigns ephemeral ports automatically to enable parallel test runs.
     """
 
-    def __init__(self, persistent_entities_path: str | None = None, ha_image: str | None = None, exclude_files: list[str] | None = None) -> None:
+    def __init__(self, persistent_entities_path: str | None = None, ha_version: str | None = None, exclude_files: list[str] | None = None) -> None:
         """Initialize the Docker Compose manager.
 
         Sets up paths and generates a unique run ID for container isolation.
@@ -100,9 +121,8 @@ class DockerComposeManager:
         Args:
             persistent_entities_path: Optional path to a YAML file containing persistent
                 Home Assistant entity definitions to be registered during container startup.
-            ha_image: Optional Docker image to use for Home Assistant (e.g.,
-                "homeassistant/home-assistant:2026.7"). If not provided, defaults to
-                the image specified in docker-compose.yaml (typically stable).
+            ha_version: Optional Home Assistant version of the container, such as "2026.12.2".
+                If not provided, the container runs ``stable``.
             exclude_files: Optional list of file paths or glob patterns (relative to Home Assistant
                 configuration root) to exclude during configuration deployment. An excluded ``.yaml``
                 file is staged as an empty file, so an explicit ``!include`` of it still resolves; any
@@ -114,11 +134,11 @@ class DockerComposeManager:
             PersistentEntityError: If persistent entities file is invalid or cannot be processed.
         """
         self._run_id = uuid.uuid4().hex
-        self._ha_image = ha_image
+        self._ha_version = ha_version
         self._exclude_files = exclude_files or []
 
         # Detect Home Assistant configuration root
-        self._ha_config_root = self._detect_ha_config_root()
+        self._ha_config_root = detect_ha_config_root()
 
         # Validate that configuration.yaml exists in the Home Assistant root
         config_file = self._ha_config_root / "configuration.yaml"
@@ -667,26 +687,6 @@ class DockerComposeManager:
         except OSError as e:
             raise PersistentEntityError(f"Failed to inject ha_test_harness config into configuration.yaml: {e}") from e
 
-    def _detect_ha_config_root(self) -> Path:
-        """Detect the Home Assistant configuration root directory.
-
-        Checks the HOME_ASSISTANT_CONFIG_ROOT environment variable first.
-        If not set, falls back to the 'home_assistant' subdirectory in the
-        current working directory.
-
-        Returns:
-            Path: The detected Home Assistant configuration root directory.
-        """
-        env_var = os.environ.get("HOME_ASSISTANT_CONFIG_ROOT")
-        if env_var:
-            ha_root = Path(env_var)
-            logger.debug(f"Using Home Assistant root from HOME_ASSISTANT_CONFIG_ROOT: {ha_root}")
-            return ha_root
-
-        ha_root = Path.cwd() / "home_assistant"
-        logger.debug(f"HOME_ASSISTANT_CONFIG_ROOT not set, using default 'home_assistant' subdirectory as Home Assistant root: {ha_root}")
-        return ha_root
-
     def start(self) -> None:
         """Start the Docker Compose test environment.
 
@@ -712,8 +712,7 @@ class DockerComposeManager:
             # Set environment variables for docker-compose to mount the configuration directory
             env = os.environ.copy()
             env["HA_CONFIG_ROOT"] = str(config_root)
-            if self._ha_image:
-                env["HA_IMAGE"] = self._ha_image
+            env["HA_VERSION"] = self._ha_version or "stable"
 
             subprocess.run(
                 ["docker", "compose", "-p", self._run_id, "up", "-d", "--wait"],

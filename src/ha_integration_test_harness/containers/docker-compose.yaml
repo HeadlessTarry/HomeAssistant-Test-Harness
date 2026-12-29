@@ -1,7 +1,7 @@
 ---
 services:
   homeassistant:
-    image: ${HA_IMAGE:-homeassistant/home-assistant:stable}
+    image: homeassistant/home-assistant:${HA_VERSION:-stable}
     # No fixed container name - allows parallel instances
     # Attached only to the internal network: no route to the internet, and no port published
     # here, because Docker publishes none for a container on internal networks only.
@@ -29,7 +29,7 @@ services:
   # published port to Home Assistant, so Home Assistant itself never needs a route outside.
   ha-proxy:
     # The Home Assistant image already contains socat, so no extra image is pulled.
-    image: ${HA_IMAGE:-homeassistant/home-assistant:stable}
+    image: homeassistant/home-assistant:${HA_VERSION:-stable}
     entrypoint: ["socat", "TCP-LISTEN:8123,fork,reuseaddr", "TCP:homeassistant:8123"]
     # `up --wait` needs a healthcheck on every service. This one passes when a request reaches
     # Home Assistant through the proxy itself.

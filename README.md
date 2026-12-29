@@ -1,6 +1,6 @@
 # 🧪 Home Assistant Integration Test Harness
 
-A pytest plugin for integration testing Home Assistant configurations using Docker containers.
+A pytest plugin for integration testing Home Assistant configurations using Docker containers, and unit testing template entities without one.
 
 [![Continuous Integration][ci-badge]][ci-url]
 [![Quality Gate Status][quality-badge]][quality-url]
@@ -22,7 +22,7 @@ A pytest plugin for integration testing Home Assistant configurations using Dock
 ## ℹ️ About
 
 A pytest plugin (`ha_integration_test_harness`) for integration testing Home Assistant
-configurations using real Docker containers — no mocks. Tests run against real instances, ensuring
+configurations using real Docker containers — no mocks. Template entities can also be unit-tested in an [in-process Home Assistant](docs/unit-test-environment.md). Tests run against real instances, ensuring
 your configuration works correctly in an environment that mirrors production.
 
 ## 🗺️ Layout
@@ -41,10 +41,11 @@ your configuration works correctly in an environment that mirrors production.
 - **[GLOSSARY.md](GLOSSARY.md)** — When understanding domain terminology: virtual entities, persistent entities, test rollback, downstream projects
 - **[docs/installation.md](docs/installation.md)** — When installing the harness: pip, poetry, verification, requirements
 - **[docs/usage.md](docs/usage.md)** — When getting started: auto-discovery, container lifecycle, configuration requirements
-- **[docs/architecture.md](docs/architecture.md)** — When understanding the test environment: container layout, startup sequence, parallel execution, HA image override
+- **[docs/architecture.md](docs/architecture.md)** — When understanding the test environment: container layout, startup sequence, parallel execution, HA version
 - **[docs/writing-tests.md](docs/writing-tests.md)** — When writing tests: basic patterns, time-based tests, calling actions, polling
 - **[docs/persistent-entities.md](docs/persistent-entities.md)** — When you need entities available across multiple tests: YAML configuration, startup behavior, comparison with per-test entities
 - **[docs/best-practices.md](docs/best-practices.md)** — When optimizing test patterns: cleanup strategies, factory fixtures, area/label testing
+- **[docs/unit-test-environment.md](docs/unit-test-environment.md)** — When unit-testing template entities without a container, or choosing the Home Assistant version
 - **[docs/fixtures.md](docs/fixtures.md)** — When understanding available fixtures: docker, home_assistant, time_machine
 - **[docs/home-assistant-fixture.md](docs/home-assistant-fixture.md)** — When interacting with Home Assistant: entity management, state assertions, action calls, area/label assignment
 - **[docs/time-machine-fixture.md](docs/time-machine-fixture.md)** — When testing time-based automations: forward-only constraint, DST handling, session-scoped persistence, sunrise/sunset presets

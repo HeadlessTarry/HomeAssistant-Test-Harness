@@ -19,7 +19,9 @@ Exceptions:
 Pytest Fixtures (auto-registered):
     docker: DockerComposeManager for container lifecycle (session scope)
     home_assistant: HomeAssistant API client (session scope)
-    time_machine: TimeMachine for time manipulation (function scope)
+    time_machine: TimeMachine for time manipulation (session scope)
+
+The unit test environment's fixtures are imported from ``ha_integration_test_harness.unit``.
 """
 
 from .docker_manager import DockerComposeManager, DockerContainer

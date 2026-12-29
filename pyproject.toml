@@ -31,6 +31,10 @@ dependencies = [
     "websocket-client>=1.8.0",
 ]
 
+[project.optional-dependencies]
+# The unit test environment. A minimum only, so a downstream project can upgrade Home Assistant without a harness release.
+unit = ["homeassistant>=2026.9.0"]
+
 [project.urls]
 Homepage = "https://github.com/HeadlessTarry/HomeAssistant-Test-Harness"
 Repository = "https://github.com/HeadlessTarry/HomeAssistant-Test-Harness"
