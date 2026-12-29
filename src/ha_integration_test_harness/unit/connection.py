@@ -9,6 +9,7 @@ import json
 import logging
 import threading
 from collections.abc import Coroutine
+from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -59,6 +60,19 @@ class LoopThread:
         self._thread.join(_LOOP_GRACE)
 
 
+@dataclass(frozen=True)
+class UnitInstance:
+    """One in-process Home Assistant: its core, the thread its event loop runs on and the harness component."""
+
+    hass: HomeAssistant
+    loop: LoopThread
+    component: ModuleType
+
+    async def settle(self) -> None:
+        """Let the effects of what was just done land, without waiting on sleeping automations."""
+        await self.component._settle_after_time_change(self.hass)
+
+
 def _response(url: str, status: int, body: Any) -> requests.Response:
     response = requests.Response()
     response.status_code = status
@@ -70,10 +84,10 @@ def _response(url: str, status: int, body: Any) -> requests.Response:
 class InProcessHttp:
     """The part of the REST API the client uses, with the signatures of ``requests``' functions."""
 
-    def __init__(self, hass: HomeAssistant, loop: LoopThread, component: ModuleType) -> None:
-        self._hass = hass
-        self._loop = loop
-        self._component = component
+    def __init__(self, instance: UnitInstance) -> None:
+        self._instance = instance
+        self._hass = instance.hass
+        self._loop = instance.loop
 
     def get(self, url: str, *, timeout: float = 10, **_kwargs: Any) -> requests.Response:
         return self._loop.run(self._get(url))
@@ -102,7 +116,7 @@ class InProcessHttp:
                 self._hass.states.async_set(parsed.path.removeprefix("/api/states/"), body["state"], body.get("attributes"))
             except HomeAssistantError as e:
                 return _response(url, 400, {"message": str(e)})
-            await self._component._settle_after_time_change(self._hass)
+            await self._instance.settle()
             return _response(url, 200, {})
 
         domain, action = parsed.path.removeprefix("/api/services/").split("/")
@@ -115,14 +129,14 @@ class InProcessHttp:
             service_response = call.result()
         except (HomeAssistantError, ServiceNotFound, probatio.Invalid) as e:
             return _response(url, 400, {"message": str(e)})
-        await self._component._settle_after_time_change(self._hass)
+        await self._instance.settle()
         return _response(url, 200, {"service_response": service_response} if wants_response else [])
 
     async def _delete(self, url: str) -> requests.Response:
         entity_id = urlparse(url).path.removeprefix("/api/states/")
         if not self._hass.states.async_remove(entity_id):
             return _response(url, 404, {"message": "Entity not found."})
-        await self._component._settle_after_time_change(self._hass)
+        await self._instance.settle()
         return _response(url, 200, {"message": "Entity removed."})
 
 
@@ -134,10 +148,9 @@ class _NoSocket:
 class InProcessWebSocket:
     """One WebSocket connection, with the methods of ``websocket.WebSocket`` the client uses."""
 
-    def __init__(self, hass: HomeAssistant, loop: LoopThread, component: ModuleType, channel: CommandChannel) -> None:
-        self._hass = hass
-        self._loop = loop
-        self._component = component
+    def __init__(self, instance: UnitInstance, channel: CommandChannel) -> None:
+        self._instance = instance
+        self._loop = instance.loop
         self._channel = channel
         self._inbox: list[dict[str, Any]] = []
         self.sock = _NoSocket()
@@ -158,7 +171,7 @@ class InProcessWebSocket:
     async def _command(self, message: dict[str, Any]) -> dict[str, Any]:
         fields = {key: value for key, value in message.items() if key not in ("id", "type")}
         reply = await self._channel.command(message["type"], fields)
-        await self._component._settle_after_time_change(self._hass)
+        await self._instance.settle()
         return reply
 
     def recv(self) -> str:

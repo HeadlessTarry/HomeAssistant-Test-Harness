@@ -41,7 +41,7 @@ your configuration works correctly in an environment that mirrors production.
 - **[GLOSSARY.md](GLOSSARY.md)** — When understanding domain terminology: virtual entities, persistent entities, test rollback, downstream projects
 - **[docs/installation.md](docs/installation.md)** — When installing the harness: pip, poetry, verification, requirements
 - **[docs/usage.md](docs/usage.md)** — When getting started: auto-discovery, container lifecycle, configuration requirements
-- **[docs/architecture.md](docs/architecture.md)** — When understanding the test environment: container layout, startup sequence, parallel execution, HA version
+- **[docs/architecture.md](docs/architecture.md)** — When understanding the integration test environment: container layout, startup sequence, parallel execution, HA version
 - **[docs/writing-tests.md](docs/writing-tests.md)** — When writing tests: basic patterns, time-based tests, calling actions, polling
 - **[docs/persistent-entities.md](docs/persistent-entities.md)** — When you need entities available across multiple tests: YAML configuration, startup behavior, comparison with per-test entities
 - **[docs/best-practices.md](docs/best-practices.md)** — When optimizing test patterns: cleanup strategies, factory fixtures, area/label testing

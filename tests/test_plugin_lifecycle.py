@@ -7,6 +7,7 @@ containers is shown by ``examples/test_downstream_sessions.py``.
 """
 
 import importlib.metadata
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -34,8 +35,7 @@ class StagedConfigs:
 @pytest.fixture
 def downstream(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, docker_cli: FakeDockerCli) -> pytest.Pytester:
     """A downstream project with a Home Assistant configuration, whose Docker CLI brings the compose project up healthy."""
-    for var in ("HOME_ASSISTANT_CONFIG_ROOT",):
-        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv("HOME_ASSISTANT_CONFIG_ROOT", raising=False)
     monkeypatch.setattr(plugin, "_diagnostics_captured", False)
     staging = tmp_path / "staging"
     staging.mkdir()
@@ -242,6 +242,18 @@ class TestUnitTestEnvironment:
         result = downstream.runpython(script)
 
         result.stdout.fnmatch_lines(['*pip install "ha_integration_test_harness?unit?"*', "*1 passed, 1 error*"])
+
+    def test_without_homeassistant_integration_tests_work(self, downstream: pytest.Pytester, fake_websocket: FakeWebSocketServer, monkeypatch: pytest.MonkeyPatch) -> None:
+        installed_homeassistant(monkeypatch, None)
+        # A None entry makes every import of the package fail, as when it is not installed
+        monkeypatch.setitem(sys.modules, "homeassistant", None)
+        for command in ("notify", "ai_task", "rest_command"):
+            fake_websocket.on(f"ha_test_harness/{command}/reset", lambda _command: {})
+        downstream.makepyfile(test_container="def test_container(home_assistant):\n    pass\n")
+
+        result = downstream.runpytest_inprocess()
+
+        result.assert_outcomes(passed=1)
 
 
 class TestStartupFailure:

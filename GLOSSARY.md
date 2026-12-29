@@ -79,7 +79,7 @@ Not the same as a notification: a notification is the call, and a persistent not
 _Avoid_: Notification (when the stored notification is meant)
 
 **Notify stub**:
-A stand-in `notify` action declared within a test, for a notification target that does not exist in the test environment, such as a mobile app device.
+A stand-in `notify` action declared within a test, for a notification target that does not exist in the Home Assistant under test, such as a mobile app device.
 It accepts every notification sent to it.
 _Avoid_: Mock notify service, fake device
 

@@ -6,13 +6,13 @@ import copy
 import logging
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import probatio
+from homeassistant.components import template as template_integration
+from homeassistant.components.template import helpers as template_helpers
 from homeassistant.components.template.config import async_validate_config_section
 from homeassistant.components.template.const import PLATFORMS
-from homeassistant.components.template.helpers import DATA_COORDINATORS, process_config
 from homeassistant.config import format_schema_error
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -21,6 +21,12 @@ from homeassistant.helpers.script import async_validate_actions_config
 from homeassistant.util.yaml import Secrets, load_yaml
 
 from ..exceptions import HomeAssistantClientError
+from .connection import UnitInstance
+
+# Home Assistant keeps these in the template integration's helpers; older releases keep them in the package itself
+_loading: Any = template_helpers if hasattr(template_helpers, "process_config") else template_integration
+_process_config = getattr(_loading, "process_config", None) or _loading._process_config
+_DATA_COORDINATORS: Any = _loading.DATA_COORDINATORS
 
 Definition = str | Path | dict[str, Any]
 
@@ -77,14 +83,14 @@ def _added_entities(hass: HomeAssistant) -> int:
 
 def _take_coordinators(hass: HomeAssistant) -> list[Any]:
     """Remove and return the trigger coordinators the template integration holds."""
-    held = hass.data.get(DATA_COORDINATORS)
+    held = hass.data.get(_DATA_COORDINATORS)
     coordinators: list[Any] = list(held or [])
-    if DATA_COORDINATORS in hass.data:
-        del hass.data[DATA_COORDINATORS]
+    if _DATA_COORDINATORS in hass.data:
+        del hass.data[_DATA_COORDINATORS]
     return coordinators
 
 
-async def load_template_entities(hass: HomeAssistant, component: ModuleType, items: list[tuple[str, dict[str, Any]]]) -> None:
+async def load_template_entities(instance: UnitInstance, items: list[tuple[str, dict[str, Any]]]) -> None:
     """Validate and load the definitions.
 
     Home Assistant logs an invalid definition, drops it and reports success, so each one is validated
@@ -93,6 +99,7 @@ async def load_template_entities(hass: HomeAssistant, component: ModuleType, ite
     Raises:
         HomeAssistantClientError: With Home Assistant's own message, if a definition does not load.
     """
+    hass = instance.hass
     sections = []
     for label, item in items:
         try:
@@ -111,15 +118,15 @@ async def load_template_entities(hass: HomeAssistant, component: ModuleType, ite
     earlier = _take_coordinators(hass)
     with _collected_errors() as errors:
         try:
-            await process_config(hass, {"template": sections})
-            await component._settle_after_time_change(hass)
+            await _process_config(hass, {"template": sections})
+            await instance.settle()
             async with asyncio.timeout(5):
-                while _added_entities(hass) - before < expected and not errors:
+                while _added_entities(hass) - before < expected:
                     await asyncio.sleep(0.01)
         except TimeoutError:
             pass
         finally:
-            hass.data[DATA_COORDINATORS] = earlier + _take_coordinators(hass)
+            hass.data[_DATA_COORDINATORS] = earlier + _take_coordinators(hass)
 
         added = _added_entities(hass) - before
         if added < expected:

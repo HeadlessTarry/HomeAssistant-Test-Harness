@@ -1728,7 +1728,7 @@ class HomeAssistant:
     def given_a_notify_action(self, action: str) -> None:
         """Declare a notify stub for the current test, so notifications to ``action`` succeed and are recorded.
 
-        Use it for a notification target that does not exist in the test environment, such as
+        Use it for a notification target that does not exist in the integration test environment, such as
         ``notify.mobile_app_<device>``. Test rollback removes the stub.
 
         A call to a missing notify action with no stub fails with ``ServiceNotFound``, and a notify group

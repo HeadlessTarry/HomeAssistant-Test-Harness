@@ -55,6 +55,7 @@ their default. A test that forgets an input can therefore pass with a plausible 
 The configuration root is found as for the integration test environment: `HOME_ASSISTANT_CONFIG_ROOT`, else `./home_assistant`. From it, a unit test gets:
 
 - the macros in `custom_templates/`
+- a `rest_command` action of `configuration.yaml`, once a test stubs it with `given_a_rest_command_response()`; an unstubbed one does not exist, so no request leaves the test
 - `time_zone`, `latitude`, `longitude`, `elevation` and `unit_system` from the `homeassistant:` section of `configuration.yaml`
 
 Everything else in your configuration stays out: load what a test needs with `given_template_entities()`.

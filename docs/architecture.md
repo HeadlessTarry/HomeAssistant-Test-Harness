@@ -82,5 +82,4 @@ This design allows multiple developers or CI jobs to run tests simultaneously wi
 
 ## Home Assistant version
 
-The container runs `homeassistant/home-assistant:<version>`, where the version comes from the `ha_version` option or the installed `homeassistant` package, else `stable`.
-See [One Home Assistant version](unit-test-environment.md#-one-home-assistant-version).
+The container runs `homeassistant/home-assistant:<version>`. For how the version is chosen, see [One Home Assistant version](unit-test-environment.md#-one-home-assistant-version).

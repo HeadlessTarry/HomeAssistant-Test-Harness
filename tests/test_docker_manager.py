@@ -115,7 +115,7 @@ class TestStart:
         assert len(projects) == 2
         assert Path(docker_cli.kwargs[0]["cwd"], "docker-compose.yaml").is_file()
 
-    def test_without_an_image_override_leaves_the_compose_default_image(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_without_a_configured_version_leaves_the_compose_default_image(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("HA_VERSION", "left-over-from-the-shell")
         manager = DockerComposeManager()
 
@@ -123,7 +123,7 @@ class TestStart:
 
         assert docker_cli.kwargs[0]["env"]["HA_VERSION"] == "stable"
 
-    def test_an_image_override_is_what_compose_is_asked_to_run(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
+    def test_a_configured_version_is_what_compose_is_asked_to_run(self, ha_config_root: Path, staging_area: Path, docker_cli: FakeDockerCli) -> None:
         manager = DockerComposeManager(ha_version="2026.7.0")
 
         manager.start()

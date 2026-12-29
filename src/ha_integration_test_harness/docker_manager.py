@@ -50,7 +50,7 @@ def detect_ha_config_root() -> Path:
 
 
 class DockerContainer:
-    """Represents a Docker container in the test environment."""
+    """Represents a Docker container in the integration test environment."""
 
     def __init__(
         self, service: str, name: str, container_id: str, url: str, local_port: int | None, mapped_port: int | None, status: str, health: str | None, exit_code: int | None, std_out: str, std_err: str
@@ -100,7 +100,7 @@ class DockerContainer:
 
 
 class DockerComposeManager:
-    """Manages Docker Compose test environment lifecycle.
+    """Manages Docker Compose integration test environment lifecycle.
 
     This class handles all Docker operations for the integration test environment,
     including starting/stopping containers, port discovery, and file I/O operations
@@ -688,7 +688,7 @@ class DockerComposeManager:
             raise PersistentEntityError(f"Failed to inject ha_test_harness config into configuration.yaml: {e}") from e
 
     def start(self) -> None:
-        """Start the Docker Compose test environment.
+        """Start the Docker Compose integration test environment.
 
         Executes 'docker compose up -d --wait' which:
         - Starts Home Assistant on localhost:8123
@@ -703,7 +703,7 @@ class DockerComposeManager:
                 fail to start properly.
             PersistentEntityError: If persistent entity configuration fails.
         """
-        logger.debug("Starting docker-compose test environment...")
+        logger.debug("Starting docker-compose integration test environment...")
         try:
             # Always stage config to inject the bundled ha_test_harness integration
             # (and persistent entities overlay if configured).
@@ -747,7 +747,7 @@ class DockerComposeManager:
             raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.") from err
 
     def stop(self) -> None:
-        """Stop the Docker Compose test environment.
+        """Stop the Docker Compose integration test environment.
 
         Executes 'docker compose down -v' which:
         - Stops all running containers
@@ -764,7 +764,7 @@ class DockerComposeManager:
         if not self._containers:
             logger.debug("Containers already stopped, skipping")
         else:
-            logger.debug("Stopping docker-compose test environment...")
+            logger.debug("Stopping docker-compose integration test environment...")
             try:
                 subprocess.run(
                     ["docker", "compose", "-p", self._run_id, "down", "-v"],

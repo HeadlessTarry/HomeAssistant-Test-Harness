@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from ha_integration_test_harness import HomeAssistant, HomeAssistantClientError, TimeMachine
+from ha_integration_test_harness import HomeAssistant, HomeAssistantClientError, RestCommandResponse, TimeMachine
 
 REAL_YEAR = datetime.now(UTC).year
 
@@ -174,3 +174,53 @@ def test_nothing_leaks_between_unit_tests(home_assistant: HomeAssistant, time_ma
 
 def test_the_process_clock_is_real_again_after_a_unit_test() -> None:
     assert time_module.time.__module__ == "time"
+
+
+def test_a_rest_command_stub_answers_a_call_from_a_definitions_actions(config_root: Path, home_assistant: HomeAssistant) -> None:
+    (config_root / "configuration.yaml").write_text("rest_command:\n  get_price:\n    url: http://prices.invalid/now\n  unstubbed:\n    url: http://prices.invalid/other\n", encoding="utf-8")
+    home_assistant.given_a_rest_command_response("rest_command.get_price", RestCommandResponse(content={"price": 7}))
+    home_assistant.given_template_entities(
+        {
+            "triggers": [{"trigger": "state", "entity_id": "sensor.go"}],
+            "actions": [{"action": "rest_command.get_price", "response_variable": "reply"}],
+            "sensor": [{"name": "Price", "state": "{{ reply.content.price }}"}],
+        }
+    )
+
+    home_assistant.set_state("sensor.go", "now")
+
+    home_assistant.assert_entity_state("sensor.price", "7")
+    home_assistant.assert_rest_command_called("rest_command.get_price")
+    with pytest.raises(HomeAssistantClientError):
+        home_assistant.call_action("rest_command", "unstubbed")
+
+
+def test_a_second_rest_command_stub_keeps_the_first(config_root: Path, home_assistant: HomeAssistant) -> None:
+    (config_root / "configuration.yaml").write_text("rest_command:\n  one:\n    url: http://a.invalid\n  two:\n    url: http://b.invalid\n", encoding="utf-8")
+    home_assistant.given_a_rest_command_response("rest_command.one", RestCommandResponse(content={"n": 1}))
+    home_assistant.given_a_rest_command_response("rest_command.two", RestCommandResponse(content={"n": 2}))
+
+    assert home_assistant.call_action_with_response("rest_command", "one")["content"] == {"n": 1}
+    assert home_assistant.call_action_with_response("rest_command", "two")["content"] == {"n": 2}
+
+
+def test_a_stub_for_a_rest_command_the_project_does_not_define_is_rejected(home_assistant: HomeAssistant) -> None:
+    with pytest.raises(HomeAssistantClientError, match=r"rest_command\.missing is not defined"):
+        home_assistant.given_a_rest_command_response("rest_command.missing", RestCommandResponse())
+
+
+def test_time_can_advance_to_a_sun_preset(home_assistant: HomeAssistant, time_machine: TimeMachine) -> None:
+    time_machine.advance_to_preset("sunrise")
+
+    home_assistant.assert_entity_state("sun.sun", "above_horizon")
+
+
+@pytest.fixture
+def tokyo(config_root: Path) -> None:
+    """A project in another time zone, written before ``home_assistant`` starts."""
+    (config_root / "configuration.yaml").write_text("homeassistant:\n  time_zone: Asia/Tokyo\n", encoding="utf-8")
+
+
+@pytest.mark.usefixtures("tokyo")
+def test_local_time_follows_the_projects_time_zone(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.get_config()["time_zone"] == "Asia/Tokyo"

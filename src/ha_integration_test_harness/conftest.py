@@ -26,10 +26,15 @@ _ha_version_key: pytest.StashKey[str | None] = pytest.StashKey()
 _UNIT_MODULE = f"{__package__}.unit"
 
 
-def _is_unit_test(request: pytest.FixtureRequest) -> bool:
-    """Whether this test's ``home_assistant`` is the unit test environment's, decided without creating it."""
+def _uses_container(request: pytest.FixtureRequest) -> bool:
+    """Whether this test uses the container's ``home_assistant``, decided without creating it.
+
+    A unit test's ``home_assistant`` lasts only that test, so the hooks here neither create it early nor roll it back.
+    """
+    if "home_assistant" not in request.fixturenames:
+        return False
     definitions = request.node._fixtureinfo.name2fixturedefs.get("home_assistant", ())
-    return any(definition.func.__module__ == _UNIT_MODULE for definition in definitions)
+    return not any(definition.func.__module__ == _UNIT_MODULE for definition in definitions)
 
 
 def _capture_timeout_diagnostics(item: pytest.Item, call: pytest.CallInfo[Any]) -> None:
@@ -262,7 +267,7 @@ def _skip_if_unresponsive(request: pytest.FixtureRequest) -> None:
     Args:
         request: The pytest request object for conditional fixture access.
     """
-    if "home_assistant" in request.fixturenames and not _is_unit_test(request):
+    if _uses_container(request):
         home_assistant: HomeAssistant = request.getfixturevalue("home_assistant")
         home_assistant._test_start_time = datetime.now()
         if home_assistant.is_unresponsive:
@@ -304,8 +309,8 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
     # Setup: nothing to do before the test
     yield
 
-    # Teardown: only clean up if the test used home_assistant fixture. A unit test's instance is already gone.
-    if "home_assistant" in request.fixturenames and not _is_unit_test(request):
+    # Teardown: only clean up if the test used the container's home_assistant fixture.
+    if _uses_container(request):
         home_assistant: HomeAssistant = request.getfixturevalue("home_assistant")
         if home_assistant.is_unresponsive:
             return
