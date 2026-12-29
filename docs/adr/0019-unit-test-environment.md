@@ -29,6 +29,6 @@ Both environments run one Home Assistant version, chosen by the `ha_version` opt
 
 ## Platforms and limitations
 
-- Proven on Windows, and on Linux through CI. macOS is untested.
+- Developed and tested on Windows. macOS is untested.
 - The environment relies on Home Assistant internals (the component's patches and the `template` integration's loading functions), which a new release can change.
 - The patches are process-wide and restored after each test, so unit tests within one process run one at a time.
