@@ -73,6 +73,10 @@ class _Value:
                 return self.of_file(Path(self.loader.name).parent / self.node.value, self.secrets).members()
             if self.node.tag == "!include_dir_merge_named":
                 return _merged_members(Path(self.loader.name).parent / self.node.value, self.secrets)
+            if self.node.tag == "!include_dir_named":
+                # One !include for each file, so that only the file that is asked for is opened
+                folder = Path(self.loader.name).parent / self.node.value
+                return {path.stem: _Value(self.secrets, self.loader, yaml.ScalarNode("!include", str(path), self.node.start_mark)) for path in _yaml_files(folder)}
             if isinstance(self.node, yaml.MappingNode):
                 self.loader.flatten_mapping(self.node)  # applies ``<<:`` merge keys
                 return {str(self.loader.construct_document(key)): _Value(self.secrets, self.loader, value) for key, value in self.node.value}
@@ -84,16 +88,22 @@ class _Value:
         return {str(key): _Value(self.secrets, literal=item) for key, item in value.items()}
 
 
-def _merged_members(folder: Path, secrets: Secrets) -> dict[str, _Value]:
-    """The members of ``!include_dir_merge_named``, which takes the mappings of a folder's files and skips the rest."""
-    members: dict[str, _Value] = {}
+def _yaml_files(folder: Path) -> Iterator[Path]:
+    """The files an ``!include_dir_*`` tag takes from a folder, in the order Home Assistant reads them."""
     for directory, subdirectories, files in os.walk(folder):
         subdirectories[:] = [name for name in subdirectories if not name.startswith(".")]
         for name in sorted(files):
             if name.endswith(".yaml") and not name.startswith(".") and name != "secrets.yaml":
-                file = _Value.of_file(Path(directory) / name, secrets)
-                if isinstance(file.node, yaml.MappingNode):
-                    members.update(file.members())
+                yield Path(directory) / name
+
+
+def _merged_members(folder: Path, secrets: Secrets) -> dict[str, _Value]:
+    """The members of ``!include_dir_merge_named``, which takes the mappings of a folder's files and skips the rest."""
+    members: dict[str, _Value] = {}
+    for path in _yaml_files(folder):
+        file = _Value.of_file(path, secrets)
+        if isinstance(file.node, yaml.MappingNode):
+            members.update(file.members())
     return members
 
 
@@ -101,6 +111,8 @@ def _merged_members(folder: Path, secrets: Secrets) -> dict[str, _Value]:
 def _reading(what: str) -> Iterator[None]:
     try:
         yield
+    except RecursionError as e:
+        raise HomeAssistantClientError(f"Cannot read {what}: its !include files include each other") from e
     except (OSError, UnicodeDecodeError, yaml.YAMLError, YAMLException, HomeAssistantError) as e:
         raise HomeAssistantClientError(f"Cannot read {what}: {e}") from e
 

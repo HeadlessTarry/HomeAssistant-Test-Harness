@@ -171,3 +171,36 @@ def test_a_rest_command_in_a_merged_folder_is_stubbed(home_assistant: HomeAssist
     home_assistant.given_a_rest_command_response("rest_command.get_price", RestCommandResponse(content={"price": 7}))
 
     assert home_assistant.call_action_with_response("rest_command", "get_price")["content"] == {"price": 7}
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        {
+            "configuration.yaml": "rest_command: !include_dir_named rest\n",
+            "rest/get_price.yaml": "url: http://prices.invalid\n",
+            "rest/unresolved.yaml": "url: !secret token\n",
+            "rest/malformed.yaml": "url: [\n",
+        }
+    ],
+    indirect=True,
+)
+@pytest.mark.usefixtures("project")
+def test_a_rest_command_in_its_own_file_of_a_folder_is_stubbed(home_assistant: HomeAssistant) -> None:
+    home_assistant.given_a_rest_command_response("rest_command.get_price", RestCommandResponse(content={"price": 7}))
+
+    assert home_assistant.call_action_with_response("rest_command", "get_price")["content"] == {"price": 7}
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param({"configuration.yaml": "homeassistant: !include core.yaml\n", "core.yaml": "!include core.yaml\n"}, id="section"),
+        pytest.param({"configuration.yaml": "homeassistant:\n  time_zone: !include tz.yaml\n", "tz.yaml": "!include tz.yaml\n"}, id="setting"),
+    ],
+)
+def test_files_that_include_each_other_fail_with_the_reason(config_root: Path, files: dict[str, str]) -> None:
+    write(config_root, files)
+
+    with pytest.raises(HomeAssistantClientError, match="include each other"), running_home_assistant():
+        pass
