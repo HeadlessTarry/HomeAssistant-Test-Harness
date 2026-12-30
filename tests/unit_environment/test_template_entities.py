@@ -224,3 +224,16 @@ def tokyo(config_root: Path) -> None:
 @pytest.mark.usefixtures("tokyo")
 def test_local_time_follows_the_projects_time_zone(home_assistant: HomeAssistant) -> None:
     assert home_assistant.get_config()["time_zone"] == "Asia/Tokyo"
+
+
+@pytest.fixture
+def us_customary(config_root: Path) -> None:
+    """A project that uses US units, written before ``home_assistant`` starts."""
+    (config_root / "configuration.yaml").write_text("homeassistant:\n  unit_system: us_customary\n", encoding="utf-8")
+
+
+@pytest.mark.usefixtures("us_customary")
+def test_a_temperature_follows_the_projects_unit_system(home_assistant: HomeAssistant) -> None:
+    home_assistant.given_template_entities({"sensor": [{"name": "Water", "state": "20", "device_class": "temperature", "unit_of_measurement": "°C"}]})
+
+    home_assistant.assert_entity_state("sensor.water", "68.0", expected_attributes={"unit_of_measurement": "°F"})
