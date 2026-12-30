@@ -1,0 +1,129 @@
+"""Read the parts of a project's YAML that a unit test needs, and nothing else.
+
+A file is parsed into nodes first, and a ``!secret`` or ``!include`` is resolved only where a caller asks
+for its value. One that cannot be resolved elsewhere in the file therefore has no effect.
+"""
+
+import contextlib
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+from annotatedyaml import YAMLException
+from annotatedyaml.loader import PythonSafeLoader
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.yaml import Secrets, load_yaml
+
+from ..exceptions import HomeAssistantClientError
+
+_CORE_SETTINGS = ("time_zone", "latitude", "longitude", "elevation", "unit_system")
+
+
+class ProjectSecrets(Secrets):
+    """The project's secrets: its ``fakesecrets.yaml`` stands in when its root has no ``secrets.yaml``."""
+
+    def get(self, requester_path: str, secret: str) -> str:
+        try:
+            return super().get(requester_path, secret)
+        except YAMLException:
+            fake = self.config_dir / "fakesecrets.yaml"
+            if (self.config_dir / "secrets.yaml").is_file() or not fake.is_file():
+                raise
+            values = load_yaml(str(fake))
+            if not isinstance(values, dict) or secret not in values:
+                raise
+            return str(values[secret])
+
+
+@dataclass(frozen=True)
+class _Value:
+    """A value in a project's YAML, resolved only when asked for."""
+
+    secrets: Secrets
+    loader: PythonSafeLoader | None = None
+    node: yaml.Node | None = None
+    built: Any = None  # the value itself, for what has no node of its own
+
+    @classmethod
+    def of_file(cls, path: Path, secrets: Secrets) -> _Value:
+        with path.open(encoding="utf-8") as stream:
+            loader = PythonSafeLoader(stream, secrets)  # reads the file's name, for relative paths
+            node = loader.get_single_node()
+        return cls(secrets, loader, node)
+
+    def resolve(self) -> Any:
+        if self.loader is None or self.node is None:
+            return self.built
+        return self.loader.construct_document(self.node)
+
+    def members(self) -> dict[str, _Value]:
+        """The keys of a mapping, following ``!include``, without resolving their values."""
+        if self.loader is not None and self.node is not None:
+            if self.node.tag == "!include":
+                return self.of_file(Path(self.loader.name).parent / self.node.value, self.secrets).members()
+            if isinstance(self.node, yaml.MappingNode):
+                self.loader.flatten_mapping(self.node)  # applies ``<<:`` merge keys
+                return {str(self.loader.construct_document(key)): _Value(self.secrets, self.loader, value) for key, value in self.node.value}
+        value = self.resolve()
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise HomeAssistantError(f"expected a mapping, got {value!r}")
+        return {str(key): _Value(self.secrets, built=item) for key, item in value.items()}
+
+
+@contextlib.contextmanager
+def _reading(what: str) -> Iterator[None]:
+    try:
+        yield
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, YAMLException, HomeAssistantError) as e:
+        raise HomeAssistantClientError(f"Cannot read {what}: {e}") from e
+
+
+def _configuration(config_root: Path) -> dict[str, _Value]:
+    """The top level of the project's ``configuration.yaml``, or nothing when it has none."""
+    path = config_root / "configuration.yaml"
+    if not path.is_file():
+        return {}
+    with _reading(str(path)):
+        return _Value.of_file(path, ProjectSecrets(config_root)).members()
+
+
+def core_settings(config_root: Path) -> dict[str, Any]:
+    """The ``homeassistant:`` settings of the project's configuration that change what a template renders.
+
+    Raises:
+        HomeAssistantClientError: If the configuration, the section or one of these settings cannot be read.
+    """
+    section = _configuration(config_root).get("homeassistant")
+    if section is None:
+        return {}
+    with _reading(f"the homeassistant: settings of {config_root / 'configuration.yaml'}"):
+        members = section.members()
+        settings = {key: members[key].resolve() for key in _CORE_SETTINGS if key in members}
+    return {key: value for key, value in settings.items() if value is not None}
+
+
+def rest_command_definition(config_root: Path, name: str) -> Any:
+    """The definition of ``rest_command.<name>`` in the project's configuration.
+
+    Raises:
+        HomeAssistantClientError: If it is not defined, or cannot be read.
+    """
+    what = f"rest_command.{name} from {config_root / 'configuration.yaml'}"
+    found: _Value | None = None
+    unreadable: HomeAssistantClientError | None = None
+    for key, section in _configuration(config_root).items():
+        if key.split(" ")[0] != "rest_command":
+            continue
+        try:
+            with _reading(what):
+                found = section.members().get(name, found)
+        except HomeAssistantClientError as e:
+            unreadable = e  # matters only if no other section defines the action
+    if found is None:
+        raise unreadable or HomeAssistantClientError(f"rest_command.{name} is not defined in {config_root / 'configuration.yaml'}")
+    with _reading(what):
+        return found.resolve()

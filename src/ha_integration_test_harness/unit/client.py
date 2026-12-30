@@ -1,7 +1,6 @@
 """The ``HomeAssistant`` client of the unit test environment, and the instance behind it."""
 
 import contextlib
-import logging
 import shutil
 import tempfile
 import time
@@ -17,7 +16,6 @@ from homeassistant.core import HomeAssistant as HassCore
 from homeassistant.helpers.template import async_load_custom_templates
 from homeassistant.setup import async_setup_component
 from homeassistant.util.unit_system import get_unit_system
-from homeassistant.util.yaml import Secrets, load_yaml
 
 from ..docker_manager import detect_ha_config_root
 from ..exceptions import HomeAssistantClientError
@@ -25,9 +23,8 @@ from ..homeassistant_client import HomeAssistant
 from ..rest_command import RestCommandResponse
 from . import templates
 from .connection import InProcessHttp, InProcessWebSocket, LoopThread, UnitInstance, register_action_response
+from .project import core_settings, rest_command_definition
 from .rig import CommandChannel, load_hass_wrapper, patched_globals, set_up_component, start_home_assistant
-
-logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://unit.invalid"
 
@@ -80,37 +77,12 @@ class UnitHomeAssistant(HomeAssistant):
         return ""  # the diagnostics are a state change history, which is not recorded here
 
 
-def _project_configuration(config_root: Path) -> dict[str, Any]:
-    """The project's ``configuration.yaml``, or nothing when it has none."""
-    configuration = config_root / "configuration.yaml"
-    if not configuration.is_file():
-        return {}
-    loaded = load_yaml(str(configuration), Secrets(config_root))
-    return loaded if isinstance(loaded, dict) else {}
-
-
-def _core_settings(config_root: Path) -> dict[str, Any]:
-    """The ``homeassistant:`` settings of the project's configuration that change what a template renders."""
-    try:
-        core = _project_configuration(config_root).get("homeassistant")
-    except Exception as e:
-        logger.warning(f"Could not read the project's configuration; using Home Assistant's default time zone, location and units: {e}")
-        return {}
-    keys = ("time_zone", "latitude", "longitude", "elevation", "unit_system")
-    return {key: core[key] for key in keys if isinstance(core, dict) and core.get(key) is not None}
-
-
 async def _register_rest_command(instance: UnitInstance, config_root: Path, name: str) -> None:
     """Register one ``rest_command`` action of the project's configuration with Home Assistant's own integration."""
-    commands: dict[str, Any] = {}
-    for key, value in _project_configuration(config_root).items():
-        if key.split(" ")[0] == "rest_command" and isinstance(value, dict):
-            commands.update(value)
-    if name not in commands:
-        raise HomeAssistantClientError(f"rest_command.{name} is not defined in {config_root / 'configuration.yaml'}")
+    definition = rest_command_definition(config_root, name)
     if not await async_setup_component(instance.hass, "network", {}):  # the HTTP session rest_command uses needs it
         raise RuntimeError("Home Assistant's network integration failed to set up")
-    config = rest_command.CONFIG_SCHEMA({"rest_command": {name: commands[name]}})
+    config = rest_command.CONFIG_SCHEMA({"rest_command": {name: definition}})
     await rest_command.async_setup(instance.hass, config)
     await instance.settle()
 
@@ -133,6 +105,7 @@ async def _set_up(hass: HassCore, settings: dict[str, Any]) -> None:
 def running_home_assistant() -> Iterator[UnitHomeAssistant]:
     """Start a Home Assistant in this process, yield a client for it, then stop it and restore real time."""
     config_root = detect_ha_config_root().resolve()
+    settings = core_settings(config_root)  # fails before anything starts
     with patched_globals(), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as config_dir:
         custom_templates = config_root / "custom_templates"
         if custom_templates.is_dir():
@@ -143,7 +116,7 @@ def running_home_assistant() -> Iterator[UnitHomeAssistant]:
         try:
             hass = loop.run(start_home_assistant(Path(config_dir)))
             try:
-                loop.run(_set_up(hass, _core_settings(config_root)))
+                loop.run(_set_up(hass, settings))
                 component = loop.run(set_up_component(hass))
                 channel = CommandChannel(hass)
                 loop.run(channel.connect())

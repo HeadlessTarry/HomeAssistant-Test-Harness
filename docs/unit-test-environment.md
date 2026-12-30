@@ -60,6 +60,22 @@ The configuration root is found as for the integration test environment: `HOME_A
 
 Everything else in your configuration stays out: load what a test needs with `given_template_entities()`.
 
+### 🔑 Secrets
+
+With no `secrets.yaml` at the configuration root, its `fakesecrets.yaml` supplies the secrets, for the settings above and for template definition files.
+A `secrets.yaml` there is used alone. These are the [integration test environment's rules](usage.md#-secrets-fakesecretsyaml), except that
+`ha_exclude_files` does not apply to unit tests: an excluded file is read like any other.
+
+### 🛑 When your configuration cannot be read
+
+Only what a test reads has to resolve, so a missing secret or `!include` elsewhere, including under `homeassistant: packages:`, has no effect.
+The test fails with the reason when `configuration.yaml` is malformed, or when one of these cannot be resolved:
+
+- the `homeassistant:` section or one of the settings above, as `home_assistant` starts
+- the definition of a `rest_command` action, as the test stubs it
+
+Home Assistant's defaults apply only to settings your project does not set, or when it has no `configuration.yaml`.
+
 ## 🚧 Limits
 
 - Automations, scripts and restore behaviour need the integration test environment.
