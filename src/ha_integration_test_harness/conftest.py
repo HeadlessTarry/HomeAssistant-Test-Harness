@@ -1,7 +1,6 @@
 """Pytest configuration and fixtures for integration tests."""
 
 import logging
-import os
 from collections.abc import Generator
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +10,7 @@ import pytest
 
 from .docker_manager import DockerComposeManager
 from .exceptions import HomeAssistantTimeoutError
+from .ha_version import resolve_ha_version
 from .homeassistant_client import HomeAssistant
 from .time_machine import TimeMachine, create_time_machine
 
@@ -22,6 +22,19 @@ _failure_key: pytest.StashKey[bool] = pytest.StashKey()
 _docker_manager_key: pytest.StashKey[DockerComposeManager | None] = pytest.StashKey()
 _home_assistant_key: pytest.StashKey[HomeAssistant | None] = pytest.StashKey()
 _test_start_time_key: pytest.StashKey[datetime | None] = pytest.StashKey()
+_ha_version_key: pytest.StashKey[str | None] = pytest.StashKey()
+_UNIT_MODULE = f"{__package__}.unit"
+
+
+def _uses_container(request: pytest.FixtureRequest) -> bool:
+    """Whether this test uses the container's ``home_assistant``, decided without creating it.
+
+    A unit test's ``home_assistant`` lasts only that test, so the hooks here neither create it early nor roll it back.
+    """
+    if "home_assistant" not in request.fixturenames:
+        return False
+    definitions = request.node._fixtureinfo.name2fixturedefs.get("home_assistant", ())
+    return not any(definition.func.__module__ == _UNIT_MODULE for definition in definitions)
 
 
 def _capture_timeout_diagnostics(item: pytest.Item, call: pytest.CallInfo[Any]) -> None:
@@ -74,8 +87,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     to specify a YAML file containing persistent entity definitions
     that should be registered with Home Assistant during container startup.
 
-    Adds the 'ha_image' config key to allow test suites to specify a custom
-    Home Assistant Docker image (e.g., "homeassistant/home-assistant:2026.7").
+    Adds the 'ha_version' config key to allow test suites to choose the Home Assistant
+    version (e.g., "2026.12.2").
 
     Adds the 'ha_exclude_files' config key to allow test suites to specify
     a list of file paths or glob patterns to exclude during config staging.
@@ -86,8 +99,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=None,
     )
     parser.addini(
-        "ha_image",
-        "Home Assistant Docker image to use (e.g., 'homeassistant/home-assistant:2026.7')",
+        "ha_version",
+        "Home Assistant version to test against (e.g., '2026.12.2'); defaults to the installed homeassistant package's version, else 'stable'",
         default=None,
     )
     parser.addini(
@@ -99,37 +112,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-@pytest.fixture(scope="session")
-def ha_image(request: pytest.FixtureRequest) -> str | None:
-    """Provide Home Assistant Docker image for integration tests.
-
-    This fixture allows tests to override the Home Assistant Docker image via:
-    1. Environment variable (HA_IMAGE)
-    2. pytest configuration (ha_image in pyproject.toml)
-    3. Overriding this fixture in conftest.py
-
-    If not set, defaults to the image specified in docker-compose.yaml
-    (typically homeassistant/home-assistant:stable).
-
-    Args:
-        request: The pytest request object for accessing configuration options.
-
-    Returns:
-        Optional[str]: The Home Assistant Docker image to use, or None to use the default.
-    """
-    env_image = os.environ.get("HA_IMAGE")
-    if env_image:
-        return env_image
-
-    config_image = request.config.getini("ha_image")
-    if config_image:
-        return str(config_image)
-
-    return None
+def pytest_configure(config: pytest.Config) -> None:
+    """Fail the run before any test if ``ha_version`` disagrees with the installed ``homeassistant`` package."""
+    try:
+        config.stash[_ha_version_key] = resolve_ha_version(config.getini("ha_version"))
+    except ValueError as e:
+        raise pytest.UsageError(str(e)) from e
 
 
 @pytest.fixture(scope="session")
-def docker(request: pytest.FixtureRequest, ha_image: str | None) -> Generator[DockerComposeManager]:
+def docker(request: pytest.FixtureRequest) -> Generator[DockerComposeManager]:
     """Provide Docker Compose manager for integration tests.
 
     This fixture creates and starts Docker containers for Home Assistant,
@@ -176,7 +168,7 @@ def docker(request: pytest.FixtureRequest, ha_image: str | None) -> Generator[Do
     try:
         manager = DockerComposeManager(
             persistent_entities_path=persistent_entities_path,
-            ha_image=ha_image,
+            ha_version=request.config.stash[_ha_version_key],
             exclude_files=exclude_files,
         )
         # Store the manager in session stash so it can be accessed by hooks
@@ -275,7 +267,7 @@ def _skip_if_unresponsive(request: pytest.FixtureRequest) -> None:
     Args:
         request: The pytest request object for conditional fixture access.
     """
-    if "home_assistant" in request.fixturenames:
+    if _uses_container(request):
         home_assistant: HomeAssistant = request.getfixturevalue("home_assistant")
         home_assistant._test_start_time = datetime.now()
         if home_assistant.is_unresponsive:
@@ -317,8 +309,8 @@ def _cleanup_test_entities(request: pytest.FixtureRequest) -> Generator[None]:
     # Setup: nothing to do before the test
     yield
 
-    # Teardown: only clean up if the test used home_assistant fixture
-    if "home_assistant" in request.fixturenames:
+    # Teardown: only clean up if the test used the container's home_assistant fixture.
+    if _uses_container(request):
         home_assistant: HomeAssistant = request.getfixturevalue("home_assistant")
         if home_assistant.is_unresponsive:
             return

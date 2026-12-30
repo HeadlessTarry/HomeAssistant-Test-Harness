@@ -2,7 +2,7 @@
 
 ## Overview
 
-The integration test harness provides a complete Docker-based test environment for
+The integration test harness provides a complete Docker-based integration test environment for
 Home Assistant. Tests run against a real instance, not mocks, ensuring
 your configuration works correctly.
 
@@ -103,7 +103,7 @@ Run `pytest --log-level=DEBUG` to see which source the staged `secrets.yaml` cam
 
 ## Documentation
 
-- **[Architecture](architecture.md)** — When understanding the test environment: container layout, startup sequence, parallel execution, HA image override
+- **[Architecture](architecture.md)** — When understanding the integration test environment: container layout, startup sequence, parallel execution, HA version
 - **[Writing Tests](writing-tests.md)** — When writing tests: basic patterns, time-based tests, calling actions, polling
 - **[Persistent Entities](persistent-entities.md)** — When you need entities available across multiple tests: YAML configuration, startup behavior, comparison with per-test entities
 - **[Best Practices](best-practices.md)** — When optimizing test patterns: cleanup strategies, factory fixtures, area/label testing, time machine isolation

@@ -247,7 +247,7 @@ Recording covers every `notify` action: groups, notify stubs, `notify.persistent
 Targets match literally. A call to a notify group and each call the group passes on to its members are separate notifications, so with stubs for both members one send to
 `notify.the_grown_ups` records three notifications. Filter by `target` when you count.
 
-> **Warning:** Home Assistant drops a notify group's missing members silently, with no error. A group member that does not exist in the test environment (such as
+> **Warning:** Home Assistant drops a notify group's missing members silently, with no error. A group member that does not exist in the integration test environment (such as
 > `notify.mobile_app_<device>`) is skipped, and the test sees nothing wrong. Declare a stub for every group member the test cares about.
 > A direct call to a missing `notify` action with no stub still fails with `ServiceNotFound`.
 

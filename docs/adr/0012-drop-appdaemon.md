@@ -13,7 +13,7 @@ basic API access. Every session still paid for a second container, its startup w
 ## ✅ Decision
 
 Remove AppDaemon entirely: the container, the `app_daemon` fixture, the `AppDaemon` client, `AppDaemonClientError`, `DockerComposeManager.get_appdaemon_url()`
-and the `APPDAEMON_CONFIG_ROOT` setting. The test environment runs Home Assistant only.
+and the `APPDAEMON_CONFIG_ROOT` setting. The integration test environment runs Home Assistant only.
 
 ## ⚖️ Consequences
 

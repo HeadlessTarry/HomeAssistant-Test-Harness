@@ -1143,6 +1143,11 @@ dependencies = [
     { name = "websocket-client" },
 ]
 
+[package.optional-dependencies]
+unit = [
+    { name = "homeassistant" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "build" },
@@ -1158,11 +1163,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "homeassistant", marker = "extra == 'unit'", specifier = ">=2026.9.0" },
     { name = "python-dateutil", specifier = ">=2.8.0" },
     { name = "pyyaml", specifier = ">=6.0.0" },
     { name = "requests", specifier = ">=2.31.0" },
     { name = "websocket-client", specifier = ">=1.8.0" },
 ]
+provides-extras = ["unit"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -7,7 +7,7 @@
 ## 🧭 Context
 
 Downstream projects could not assert which notifications their automations sent.
-Mobile app `notify` actions (`notify.mobile_app_<device>`) do not exist in the test environment.
+Mobile app `notify` actions (`notify.mobile_app_<device>`) do not exist in the integration test environment.
 A direct call to one raises `ServiceNotFound` and aborts the script.
 A notify group whose members are missing drops those calls silently.
 Consumers worked around this through the private `_ws_send_receive`: they read persistent notifications, or parsed automation traces.

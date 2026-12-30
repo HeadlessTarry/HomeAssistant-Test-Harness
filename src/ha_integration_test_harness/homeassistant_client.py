@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 from datetime import time as dt_time
+from pathlib import Path
 from typing import Any, NoReturn, overload
 from urllib.parse import urlparse, urlunparse
 from zoneinfo import ZoneInfo
@@ -50,6 +51,9 @@ class HomeAssistant:
             access_token: The long-lived access token for authentication.
             timeout: Default timeout in seconds for HTTP requests (default: 10).
         """
+        # The connection beneath the public methods; the unit test environment replaces both
+        self._http: Any = requests
+        self._websocket: Any = websocket
         self._base_url = base_url
         self._access_token = access_token
         self._timeout = timeout
@@ -75,6 +79,33 @@ class HomeAssistant:
         Once set, the pytest plugin skips remaining tests and suppresses futile cleanup.
         """
         return self._is_unresponsive
+
+    def given_template_entities(self, *definitions: str | Path | dict[str, Any]) -> None:
+        """Load template entity definitions into Home Assistant's ``template`` integration. Unit test environment only.
+
+        Args:
+            definitions: One or more definitions, each a Python dict in the shape of one item of
+                Home Assistant's ``template:`` list, or the path of a YAML file holding one item or
+                a list of them. A relative path is resolved against the Home Assistant configuration root.
+
+        Raises:
+            HomeAssistantClientError: If a definition does not load, with Home Assistant's own
+                message, or in the integration test environment.
+        """
+        raise HomeAssistantClientError("given_template_entities() works only in the unit test environment. In the integration test environment, define template entities in your configuration.")
+
+    def given_an_action_response(self, action: str, response: dict[str, Any]) -> None:
+        """Stub an action that a definition calls, such as ``weather.get_forecasts``. Unit test environment only.
+
+        Args:
+            action: The full action name, ``<domain>.<action>``.
+            response: What every call to the action returns.
+
+        Raises:
+            ValueError: If ``action`` is not a full action name.
+            HomeAssistantClientError: In the integration test environment.
+        """
+        raise HomeAssistantClientError("given_an_action_response() works only in the unit test environment.")
 
     def set_timezone(self, timezone_name: str | None) -> None:
         """Set the timezone for timestamp display in assertion diagnostics.
@@ -187,7 +218,7 @@ class HomeAssistant:
             body["attributes"] = attributes
 
         try:
-            response_http = requests.post(url, json=body, headers=headers, timeout=self._timeout)
+            response_http = self._http.post(url, json=body, headers=headers, timeout=self._timeout)
             response_http.raise_for_status()
         except requests.RequestException as e:
             self._handle_http_error(e, "POST", url)
@@ -209,7 +240,7 @@ class HomeAssistant:
         headers = {"Authorization": f"Bearer {self._access_token}"}
 
         try:
-            response = requests.get(url, headers=headers, timeout=self._timeout)
+            response = self._http.get(url, headers=headers, timeout=self._timeout)
             if response.status_code == 404:
                 return None
             response.raise_for_status()
@@ -234,7 +265,7 @@ class HomeAssistant:
         headers = {"Authorization": f"Bearer {self._access_token}"}
 
         try:
-            response = requests.get(url, headers=headers, timeout=self._timeout)
+            response = self._http.get(url, headers=headers, timeout=self._timeout)
             response.raise_for_status()
             result: dict[str, Any] = response.json()
             return result
@@ -280,7 +311,7 @@ class HomeAssistant:
         if expected_state is None and expected_attributes is None:
             raise ValueError("At least one of expected_state or expected_attributes must be provided")
 
-        start_time = time.time()
+        start_time = time.monotonic()
         last_state = None
         state_desc = _PREDICATE_FUNCTION_DESC if callable(expected_state) else f"'{expected_state}'"
 
@@ -330,11 +361,11 @@ class HomeAssistant:
                         condition_desc = f"expected attributes ({attr_keys})"
                     else:
                         condition_desc = "expected conditions"
-                    logger.debug(f"Entity {entity_id} reached {condition_desc} after {time.time() - start_time:.1f}s")
+                    logger.debug(f"Entity {entity_id} reached {condition_desc} after {time.monotonic() - start_time:.1f}s")
                 return
 
             # Check timeout
-            elapsed = time.time() - start_time
+            elapsed = time.monotonic() - start_time
             if elapsed >= timeout:
                 failure_parts = []
                 if expected_state is not None and not state_matches:
@@ -890,7 +921,7 @@ class HomeAssistant:
         logger.debug(f"Querying history for {entity_id}: {url} with params {params}")
         try:
             headers = {"Authorization": f"Bearer {self._access_token}"}
-            response = requests.get(url, headers=headers, params=params, timeout=self._timeout)
+            response = self._http.get(url, headers=headers, params=params, timeout=self._timeout)
             response.raise_for_status()
             result: list[list[dict[str, Any]]] = response.json()
             if result and len(result) > 0:
@@ -1009,7 +1040,7 @@ class HomeAssistant:
         headers = {"Authorization": f"Bearer {self._access_token}"}
 
         try:
-            response_http = requests.delete(url, headers=headers, timeout=self._timeout)
+            response_http = self._http.delete(url, headers=headers, timeout=self._timeout)
             if response_http.status_code != 404:
                 response_http.raise_for_status()
         except requests.RequestException as e:
@@ -1045,7 +1076,7 @@ class HomeAssistant:
         headers = {"Authorization": f"Bearer {self._access_token}"}
 
         try:
-            response = requests.post(url, json=data or {}, headers=headers, timeout=self._timeout)
+            response = self._http.post(url, json=data or {}, headers=headers, timeout=self._timeout)
             response.raise_for_status()
         except requests.RequestException as e:
             self._handle_http_error(e, "POST", url)
@@ -1069,7 +1100,7 @@ class HomeAssistant:
         headers = {"Authorization": f"Bearer {self._access_token}"}
 
         try:
-            response = requests.post(url, json=data or {}, headers=headers, timeout=self._timeout)
+            response = self._http.post(url, json=data or {}, headers=headers, timeout=self._timeout)
             if response.status_code >= 400:
                 raise HomeAssistantClientError(f"Failed to call action {domain}.{action} at {url}: {response.status_code} {response.reason}\n" + f"Response body: {response.text}")
             response_json = response.json()
@@ -1099,12 +1130,12 @@ class HomeAssistant:
         """
         url = f"{self._base_url}/api/config"
         headers = {"Authorization": f"Bearer {self._access_token}"}
-        start_time = time.time()
+        start_time = time.monotonic()
         interval = _HEALTH_CHECK_INITIAL_INTERVAL
 
         while True:
             try:
-                response = requests.get(url, headers=headers, timeout=_HEALTH_CHECK_TIMEOUT)
+                response = self._http.get(url, headers=headers, timeout=_HEALTH_CHECK_TIMEOUT)
                 if response.status_code == 200:
                     response.json()
                     return True
@@ -1113,7 +1144,7 @@ class HomeAssistant:
             except requests.RequestException:
                 pass
 
-            elapsed = time.time() - start_time
+            elapsed = time.monotonic() - start_time
             if elapsed >= _HEALTH_CHECK_POLL_TIMEOUT:
                 self._is_unresponsive = True
                 return False
@@ -1197,9 +1228,9 @@ class HomeAssistant:
         ws_parsed = urlparse(self._base_url)
         ws_scheme = "wss" if ws_parsed.scheme == "https" else "ws"
         ws_url = urlunparse(ws_parsed._replace(scheme=ws_scheme, path="/api/websocket"))
-        ws = websocket.WebSocket()
+        ws = self._websocket.WebSocket()
         try:
-            ws.connect(ws_url, timeout=timeout)  # type: ignore[no-untyped-call]
+            ws.connect(ws_url, timeout=timeout)
 
             # Use a short timeout for the auth handshake: on a healthy HA instance the
             # auth_required and auth_ok messages arrive in well under a second.  The full
@@ -1208,7 +1239,7 @@ class HomeAssistant:
             # Without this split, ws.connect(timeout=60) sets sock.settimeout(60) globally,
             # and all three recv() calls independently inherit that ceiling — worst case
             # 3 x 60 s = 180 s before a connection problem surfaces.
-            ws.sock.settimeout(10)  # type: ignore[union-attr]
+            ws.sock.settimeout(10)
 
             # Receive auth_required
             auth_required = json.loads(ws.recv())
@@ -1224,7 +1255,7 @@ class HomeAssistant:
                 raise HomeAssistantClientError(f"WebSocket authentication failed: {auth_result}")
 
             # Restore the caller-supplied timeout for the command response.
-            ws.sock.settimeout(timeout)  # type: ignore[union-attr]
+            ws.sock.settimeout(timeout)
 
             # Send command and receive response
             ws.send(json.dumps(payload))
@@ -1697,7 +1728,7 @@ class HomeAssistant:
     def given_a_notify_action(self, action: str) -> None:
         """Declare a notify stub for the current test, so notifications to ``action`` succeed and are recorded.
 
-        Use it for a notification target that does not exist in the test environment, such as
+        Use it for a notification target that does not exist in the integration test environment, such as
         ``notify.mobile_app_<device>``. Test rollback removes the stub.
 
         A call to a missing notify action with no stub fails with ``ServiceNotFound``, and a notify group
@@ -1799,12 +1830,12 @@ class HomeAssistant:
             raise AssertionError(f"Expected no notification to {describe_query(target, message, title, data)}, but one was sent.\n{describe_recorded(notifications)}")
 
     def _wait_for_notification(self, target: str, message: str | None, title: str | None, data: dict[str, Any] | None, timeout: int) -> None:
-        start_time = time.time()
+        start_time = time.monotonic()
         while True:
             notifications = self.get_notifications()
             if any(matches(n, target, message, title, data) for n in notifications):
                 return
-            if time.time() - start_time >= timeout:
+            if time.monotonic() - start_time >= timeout:
                 raise AssertionError(f"No notification to {describe_query(target, message, title, data)} was sent within {timeout}s.\n{describe_recorded(notifications)}")
             time.sleep(1)
 
@@ -1919,12 +1950,12 @@ class HomeAssistant:
             AssertionError: If no call matches within the timeout. The message lists every AI task call
                 recorded in the test.
         """
-        start_time = time.time()
+        start_time = time.monotonic()
         while True:
             calls = self.get_ai_task_calls()
             if any(ai_task_calls.matches(c, task_name, instructions, instructions_containing, entity_id, structure) for c in calls):
                 return
-            if time.time() - start_time >= timeout:
+            if time.monotonic() - start_time >= timeout:
                 query = ai_task_calls.describe_query(task_name, instructions, instructions_containing, entity_id, structure)
                 raise AssertionError(f"No AI task call with {query} was made within {timeout}s.\n{ai_task_calls.describe_recorded(calls)}")
             time.sleep(1)
@@ -2029,12 +2060,12 @@ class HomeAssistant:
                 call recorded in the test, with header names only.
         """
         query = {"action": action, **rest_command.conditions_to_wire(url, headers, body)}
-        start_time = time.time()
+        start_time = time.monotonic()
         while True:
             calls, matched = self._query_rest_command_calls(query)
             if matched:
                 return
-            if time.time() - start_time >= timeout:
+            if time.monotonic() - start_time >= timeout:
                 description = rest_command.describe_query(action, url, headers, body)
                 raise AssertionError(f"No REST command call to {description} was made within {timeout}s.\n{rest_command.describe_recorded(calls)}")
             time.sleep(1)

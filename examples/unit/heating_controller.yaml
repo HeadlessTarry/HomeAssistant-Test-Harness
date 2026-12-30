@@ -1,0 +1,15 @@
+---
+# A heating controller as a precedence chain: the first branch that applies gives the reason.
+sensor:
+  - name: Unit heating reason
+    unique_id: unit_heating_reason
+    state: >-
+      {% if states('sensor.unit_indoor_temperature') | float(20) < 7 %}frost_floor
+      {% elif is_state('binary_sensor.unit_window', 'on') %}window_open
+      {% elif is_state('input_boolean.unit_override', 'on') %}manual_override
+      {% elif is_state('input_boolean.unit_house_empty', 'on') %}house_empty
+      {% elif 6 <= now().hour < 22 %}scheduled_on
+      {% else %}scheduled_off
+      {% endif %}
+    attributes:
+      heating: "{{ this.state in ['frost_floor', 'manual_override', 'scheduled_on'] }}"

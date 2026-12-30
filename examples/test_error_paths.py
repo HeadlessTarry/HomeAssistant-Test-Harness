@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ha_integration_test_harness import conftest as harness_conftest
-from ha_integration_test_harness.docker_manager import DockerComposeManager, DockerContainer
+from ha_integration_test_harness.docker_manager import DockerComposeManager, DockerContainer, detect_ha_config_root
 from ha_integration_test_harness.exceptions import DockerError, HomeAssistantTimeoutError, PersistentEntityError, TimeMachineError
 from ha_integration_test_harness.time_machine import TimeMachine
 
@@ -94,10 +94,9 @@ class TestStagedConfigurationPatching:
 
 class TestConfigRootDetection:
     def test_defaults_to_home_assistant_folder_in_working_directory(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        manager = _make_manager()
         monkeypatch.delenv("HOME_ASSISTANT_CONFIG_ROOT", raising=False)
         monkeypatch.chdir(tmp_path)
-        assert manager._detect_ha_config_root() == tmp_path / "home_assistant"
+        assert detect_ha_config_root() == tmp_path / "home_assistant"
 
 
 class TestContainerFileTransfer:
@@ -158,7 +157,7 @@ class TestStartAndStagingErrors:
 
     def test_start_without_docker_raises_docker_error(self, tmp_path: Path) -> None:
         manager = _make_manager()
-        manager._ha_image = None
+        manager._ha_version = None
         manager._containers_dir = str(tmp_path)
         with (
             patch.object(manager, "_stage_ha_config_with_entities", return_value=tmp_path),

@@ -9,7 +9,7 @@ Integration tests for Home Assistant configurations need a real HA instance to v
 
 ## Decision
 
-Run HA in Docker containers to provide a real but isolated test environment. The Docker instance is ephemeral — created for the test session and destroyed after.
+Run HA in Docker containers to provide a real but isolated integration test environment. The Docker instance is ephemeral — created for the test session and destroyed after.
 
 ## Consequences
 

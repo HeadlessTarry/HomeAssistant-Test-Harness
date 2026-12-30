@@ -38,9 +38,9 @@ def test_fails_the_test_on_an_unexpected_command(fake_docker_cli: FakeDockerCli)
 def test_records_the_keyword_arguments_of_each_call(fake_docker_cli: FakeDockerCli) -> None:
     fake_docker_cli.on("docker")
 
-    subprocess.run(["docker", "ps"], env={"HA_IMAGE": "x"}, check=False)
+    subprocess.run(["docker", "ps"], env={"HA_CONFIG_ROOT": "x"}, check=False)
 
-    assert fake_docker_cli.kwargs == [{"env": {"HA_IMAGE": "x"}}]
+    assert fake_docker_cli.kwargs == [{"env": {"HA_CONFIG_ROOT": "x"}}]
 
 
 def test_a_missing_docker_executable_raises_file_not_found(fake_docker_cli: FakeDockerCli) -> None:
@@ -106,9 +106,9 @@ def test_websocket_rejected_auth_answers_auth_invalid(fake_websocket: FakeWebSoc
 
 
 def test_clock_sleep_advances_time_without_waiting(fake_clock: FakeClock) -> None:
-    started = homeassistant_client.time.time()
+    started = homeassistant_client.time.monotonic()
 
     homeassistant_client.time.sleep(2.5)
 
-    assert homeassistant_client.time.time() - started == 2.5
+    assert homeassistant_client.time.monotonic() - started == 2.5
     assert fake_clock.sleeps == [2.5]

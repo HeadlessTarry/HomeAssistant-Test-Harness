@@ -1,11 +1,11 @@
 # Home Assistant Integration Test Harness
 
-A pytest plugin that enables integration testing of Home Assistant configurations (automations, templates, scripts, custom entities) against a real but isolated HA instance running in Docker.
+A pytest plugin that enables integration testing of Home Assistant configurations (automations, templates, scripts, custom entities) against a real but isolated HA instance: in Docker for integration tests, or inside the test process for unit tests of template entities.
 
 ## Language
 
 **Test harness**:
-The pytest plugin itself — the thing that orchestrates Docker, API clients, virtual entities, and time manipulation to enable testing against a real HA instance.
+The pytest plugin itself — the thing that orchestrates both test environments, API clients, virtual entities, and time manipulation to enable testing against a real HA instance.
 _Avoid_: Test framework, test library
 
 **Virtual entity**:
@@ -45,7 +45,7 @@ An entity that exists in HA without the harness — from the user's production c
 _Avoid_: Production entity, live entity
 
 **Configuration under test**:
-The Home Assistant configuration (YAML files for automations, templates, scripts, etc.) deployed into the HA instance.
+The Home Assistant configuration (YAML files for automations, templates, scripts, etc.) deployed into the HA instance. In the unit test environment, it is the template entities a test loads.
 This is the combination of the downstream project's configuration files and the running HA instance that interprets them.
 _Avoid_: HA config, test subject, system under test
 
@@ -79,7 +79,7 @@ Not the same as a notification: a notification is the call, and a persistent not
 _Avoid_: Notification (when the stored notification is meant)
 
 **Notify stub**:
-A stand-in `notify` action declared within a test, for a notification target that does not exist in the test environment, such as a mobile app device.
+A stand-in `notify` action declared within a test, for a notification target that does not exist in the Home Assistant under test, such as a mobile app device.
 It accepts every notification sent to it.
 _Avoid_: Mock notify service, fake device
 
@@ -127,9 +127,12 @@ _Avoid_: Checking state, validating state, verifying state
 A project that consumes the test harness to validate its own Home Assistant configuration. Provides configuration files, session-scoped entity definitions, and test scenarios.
 _Aliases_: client project, test suite
 
-**Test environment**:
-The isolated execution context for tests — a Docker container running Home Assistant with deployed configuration. Created at session start, destroyed at session end.
+**Integration test environment**:
+The isolated execution context for integration tests: a Docker container running Home Assistant with deployed configuration. Created at session start, destroyed at session end.
 _Note_: Docker container is the infrastructure; HA instance is the application running inside it.
+
+**Unit test environment**:
+The isolated execution context for unit tests of template entities: a Home Assistant running inside the test process, without a container, holding only the template entities a test loads. Created and destroyed with each test.
 
 **Assertion diagnostics**:
 Automatic capture of state change history when `assert_entity_state` fails.
@@ -181,7 +184,7 @@ _Avoid_: Health check, recovery, wait period
 ## Design Principles
 
 **Test isolation**:
-Each test must be independent and not affected by other tests. This is achieved through Docker isolation (separate HA instance per test session) and automatic state rollback after each test.
+Each test must be independent and not affected by other tests. The integration test environment achieves this through Docker isolation (a separate HA instance per session) and automatic state rollback after each test; the unit test environment through a fresh HA instance per test.
 
 ## Known Discrepancies
 

@@ -16,7 +16,7 @@ mkdir -p "$proj/home_assistant"
 
 cat >"$proj/pytest.ini" <<'EOF'
 [pytest]
-# Plugin options go here: ha_image, ha_exclude_files, ha_persistent_entities_path
+# Plugin options go here: ha_version, ha_exclude_files, ha_persistent_entities_path
 EOF
 
 cat >"$proj/home_assistant/configuration.yaml" <<'EOF'

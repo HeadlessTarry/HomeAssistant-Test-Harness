@@ -46,8 +46,8 @@ The plugin starts HA itself; launching means scaffolding a project and running p
 - `run.sh` unsets `HOME_ASSISTANT_CONFIG_ROOT` (the repo's `.env` points it at `examples/home_assistant`) and sets `TMPDIR` to the project's
   `tmp/`, where the plugin stages the HA config.
 - Each run gets its own compose project and ports, so several runs, and other sessions' runs, go side by side.
-- To try another HA version, add `ha_image = homeassistant/home-assistant:<tag>` to `pytest.ini`, or pass `HA_IMAGE=<image>` to `run.sh`,
-  which takes precedence.
+- The container runs the version of the installed `homeassistant` package. `ha_version` in `pytest.ini` must match it; see
+  [One Home Assistant version](../../../docs/unit-test-environment.md#-one-home-assistant-version).
 
 ## 🕹️ Drive
 

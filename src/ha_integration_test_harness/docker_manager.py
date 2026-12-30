@@ -28,8 +28,29 @@ HA_PROXY_SERVICE = "ha-proxy"
 _NEVER_STAGED = (".storage", "__pycache__")
 
 
+def detect_ha_config_root() -> Path:
+    """Detect the Home Assistant configuration root directory.
+
+    Checks the HOME_ASSISTANT_CONFIG_ROOT environment variable first.
+    If not set, falls back to the 'home_assistant' subdirectory in the
+    current working directory.
+
+    Returns:
+        Path: The detected Home Assistant configuration root directory.
+    """
+    env_var = os.environ.get("HOME_ASSISTANT_CONFIG_ROOT")
+    if env_var:
+        ha_root = Path(env_var)
+        logger.debug(f"Using Home Assistant root from HOME_ASSISTANT_CONFIG_ROOT: {ha_root}")
+        return ha_root
+
+    ha_root = Path.cwd() / "home_assistant"
+    logger.debug(f"HOME_ASSISTANT_CONFIG_ROOT not set, using default 'home_assistant' subdirectory as Home Assistant root: {ha_root}")
+    return ha_root
+
+
 class DockerContainer:
-    """Represents a Docker container in the test environment."""
+    """Represents a Docker container in the integration test environment."""
 
     def __init__(
         self, service: str, name: str, container_id: str, url: str, local_port: int | None, mapped_port: int | None, status: str, health: str | None, exit_code: int | None, std_out: str, std_err: str
@@ -79,7 +100,7 @@ class DockerContainer:
 
 
 class DockerComposeManager:
-    """Manages Docker Compose test environment lifecycle.
+    """Manages Docker Compose integration test environment lifecycle.
 
     This class handles all Docker operations for the integration test environment,
     including starting/stopping containers, port discovery, and file I/O operations
@@ -91,7 +112,7 @@ class DockerComposeManager:
     Docker assigns ephemeral ports automatically to enable parallel test runs.
     """
 
-    def __init__(self, persistent_entities_path: str | None = None, ha_image: str | None = None, exclude_files: list[str] | None = None) -> None:
+    def __init__(self, persistent_entities_path: str | None = None, ha_version: str | None = None, exclude_files: list[str] | None = None) -> None:
         """Initialize the Docker Compose manager.
 
         Sets up paths and generates a unique run ID for container isolation.
@@ -100,9 +121,8 @@ class DockerComposeManager:
         Args:
             persistent_entities_path: Optional path to a YAML file containing persistent
                 Home Assistant entity definitions to be registered during container startup.
-            ha_image: Optional Docker image to use for Home Assistant (e.g.,
-                "homeassistant/home-assistant:2026.7"). If not provided, defaults to
-                the image specified in docker-compose.yaml (typically stable).
+            ha_version: Optional Home Assistant version of the container, such as "2026.12.2".
+                If not provided, the container runs ``stable``.
             exclude_files: Optional list of file paths or glob patterns (relative to Home Assistant
                 configuration root) to exclude during configuration deployment. An excluded ``.yaml``
                 file is staged as an empty file, so an explicit ``!include`` of it still resolves; any
@@ -114,11 +134,11 @@ class DockerComposeManager:
             PersistentEntityError: If persistent entities file is invalid or cannot be processed.
         """
         self._run_id = uuid.uuid4().hex
-        self._ha_image = ha_image
+        self._ha_version = ha_version
         self._exclude_files = exclude_files or []
 
         # Detect Home Assistant configuration root
-        self._ha_config_root = self._detect_ha_config_root()
+        self._ha_config_root = detect_ha_config_root()
 
         # Validate that configuration.yaml exists in the Home Assistant root
         config_file = self._ha_config_root / "configuration.yaml"
@@ -667,28 +687,8 @@ class DockerComposeManager:
         except OSError as e:
             raise PersistentEntityError(f"Failed to inject ha_test_harness config into configuration.yaml: {e}") from e
 
-    def _detect_ha_config_root(self) -> Path:
-        """Detect the Home Assistant configuration root directory.
-
-        Checks the HOME_ASSISTANT_CONFIG_ROOT environment variable first.
-        If not set, falls back to the 'home_assistant' subdirectory in the
-        current working directory.
-
-        Returns:
-            Path: The detected Home Assistant configuration root directory.
-        """
-        env_var = os.environ.get("HOME_ASSISTANT_CONFIG_ROOT")
-        if env_var:
-            ha_root = Path(env_var)
-            logger.debug(f"Using Home Assistant root from HOME_ASSISTANT_CONFIG_ROOT: {ha_root}")
-            return ha_root
-
-        ha_root = Path.cwd() / "home_assistant"
-        logger.debug(f"HOME_ASSISTANT_CONFIG_ROOT not set, using default 'home_assistant' subdirectory as Home Assistant root: {ha_root}")
-        return ha_root
-
     def start(self) -> None:
-        """Start the Docker Compose test environment.
+        """Start the Docker Compose integration test environment.
 
         Executes 'docker compose up -d --wait' which:
         - Starts Home Assistant on localhost:8123
@@ -703,7 +703,7 @@ class DockerComposeManager:
                 fail to start properly.
             PersistentEntityError: If persistent entity configuration fails.
         """
-        logger.debug("Starting docker-compose test environment...")
+        logger.debug("Starting docker-compose integration test environment...")
         try:
             # Always stage config to inject the bundled ha_test_harness integration
             # (and persistent entities overlay if configured).
@@ -712,8 +712,7 @@ class DockerComposeManager:
             # Set environment variables for docker-compose to mount the configuration directory
             env = os.environ.copy()
             env["HA_CONFIG_ROOT"] = str(config_root)
-            if self._ha_image:
-                env["HA_IMAGE"] = self._ha_image
+            env["HA_VERSION"] = self._ha_version or "stable"
 
             subprocess.run(
                 ["docker", "compose", "-p", self._run_id, "up", "-d", "--wait"],
@@ -748,7 +747,7 @@ class DockerComposeManager:
             raise DockerError("'docker' command not found. Ensure Docker is installed and available in PATH.") from err
 
     def stop(self) -> None:
-        """Stop the Docker Compose test environment.
+        """Stop the Docker Compose integration test environment.
 
         Executes 'docker compose down -v' which:
         - Stops all running containers
@@ -765,7 +764,7 @@ class DockerComposeManager:
         if not self._containers:
             logger.debug("Containers already stopped, skipping")
         else:
-            logger.debug("Stopping docker-compose test environment...")
+            logger.debug("Stopping docker-compose integration test environment...")
             try:
                 subprocess.run(
                     ["docker", "compose", "-p", self._run_id, "down", "-v"],

@@ -3,7 +3,7 @@
 The component listens to Home Assistant's ``call_service`` event and keeps every call in the ``notify``
 domain in an in-memory buffer, with the params the caller passed (before schema validation). A notify
 stub is a ``notify`` action registered for the duration of a test, so that calls to a target that does
-not exist in the test environment (such as ``notify.mobile_app_<device>``) succeed and are recorded.
+not exist in the integration test environment (such as ``notify.mobile_app_<device>``) succeed and are recorded.
 
 WebSocket commands exposed:
   ha_test_harness/notify/get         - Read the notifications recorded so far, in call order.

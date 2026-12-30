@@ -1,6 +1,6 @@
 """Examples of asserting on the notifications an automation sends.
 
-Mobile app notify actions do not exist in the test environment, so a test declares each one it needs
+Mobile app notify actions do not exist in the integration test environment, so a test declares each one it needs
 with ``given_a_notify_action()``. Every call to a ``notify`` action is then recorded, and the
 ``assert_notification_*`` methods and ``get_notifications()`` read the record.
 """
