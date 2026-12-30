@@ -29,8 +29,8 @@ class ProjectSecrets(Secrets):
         try:
             return super().get(requester_path, secret)
         except YAMLException:
-            fake = self.config_dir / "fakesecrets.yaml"
-            if (self.config_dir / "secrets.yaml").is_file() or not fake.is_file():
+            real, fake = self.config_dir / "secrets.yaml", self.config_dir / "fakesecrets.yaml"
+            if real.is_file() or not fake.is_file():
                 raise
             values = load_yaml(str(fake))
             if not isinstance(values, dict) or secret not in values:
