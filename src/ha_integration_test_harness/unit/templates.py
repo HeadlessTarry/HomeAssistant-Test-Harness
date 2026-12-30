@@ -18,10 +18,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.helpers.script import async_validate_actions_config
-from homeassistant.util.yaml import Secrets, load_yaml
+from homeassistant.util.yaml import load_yaml
 
 from ..exceptions import HomeAssistantClientError
 from .connection import UnitInstance
+from .project import ProjectSecrets
 
 # Home Assistant keeps these in the template integration's helpers; older releases keep them in the package itself
 _loading: Any = template_helpers if hasattr(template_helpers, "process_config") else template_integration
@@ -67,7 +68,7 @@ def read_definitions(definitions: Sequence[Definition], config_root: Path) -> li
             continue
         path = config_root / definition
         try:
-            loaded = load_yaml(str(path), Secrets(config_root))
+            loaded = load_yaml(str(path), ProjectSecrets(config_root))
         except (OSError, HomeAssistantError) as e:
             raise HomeAssistantClientError(f"Cannot read template definition {path}: {e}") from e
         for item in loaded if isinstance(loaded, list) else [loaded]:

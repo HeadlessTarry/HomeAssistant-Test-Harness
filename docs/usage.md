@@ -101,6 +101,8 @@ When the harness stages your configuration, it applies these rules:
 Make sure `fakesecrets.yaml` defines every secret your configuration references: the harness does not check this.
 Run `pytest --log-level=DEBUG` to see which source the staged `secrets.yaml` came from.
 
+The unit test environment reads your configuration in place instead of staging it: see [its secrets rule](unit-test-environment.md#-secrets).
+
 ## Documentation
 
 - **[Architecture](architecture.md)** — When understanding the integration test environment: container layout, startup sequence, parallel execution, HA version
