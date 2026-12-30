@@ -29,7 +29,7 @@ from .rig import CommandChannel, load_hass_wrapper, patched_globals, set_up_comp
 
 logger = logging.getLogger(__name__)
 
-_BASE_URL = "http://unit.invalid"
+_BASE_URL = "https://unit.invalid"
 
 
 class UnitHomeAssistant(HomeAssistant):
@@ -50,7 +50,7 @@ class UnitHomeAssistant(HomeAssistant):
         domain, _, name = action.partition(".")
         if not domain or not name:
             raise ValueError(f"{action!r} is not an action name; use <domain>.<action>")
-        self._instance.loop.run(register_action_response(self._instance.hass, domain, name, response))
+        register_action_response(self._instance.hass, domain, name, response)
 
     def given_a_rest_command_response(
         self,

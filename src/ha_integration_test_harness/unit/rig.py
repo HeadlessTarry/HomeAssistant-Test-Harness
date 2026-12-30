@@ -86,7 +86,8 @@ def load_hass_wrapper(timestamp: float) -> ModuleType:
     The component binds the module on its first import and keeps it, so every instance shares one copy and
     only resets its fake clock. Loading it patches ``time.time`` for the whole process, which is undone here.
     """
-    global _hass_wrapper_module  # noqa: PLW0603 - one module object for the whole process, as the component keeps the first one it imports
+    # One module object for the whole process, as the component keeps the first one it imports
+    global _hass_wrapper_module  # noqa: PLW0603
     component = sys.modules.get(COMPONENT_MODULE)
     if component is not None:
         _hass_wrapper_module = component.hass_wrapper  # this module may have been imported afresh since the component was

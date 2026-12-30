@@ -151,8 +151,10 @@ def test_an_invalid_definition_fails_at_load_with_home_assistants_message(home_a
 
 
 def test_history_assertions_are_not_supported(home_assistant: HomeAssistant) -> None:
+    window = (time(1), time(2))
+
     with pytest.raises(HomeAssistantClientError, match="does not support assert_entity_was_in_state"):
-        home_assistant.assert_entity_was_in_state("sensor.any", "on", between=(time(1), time(2)))
+        home_assistant.assert_entity_was_in_state("sensor.any", "on", between=window)
 
 
 def test_a_failed_state_assertion_reports_expected_and_actual_without_history(home_assistant: HomeAssistant) -> None:

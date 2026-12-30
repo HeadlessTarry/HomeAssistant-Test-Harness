@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 import probatio
 import requests
 import websocket
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers.json import json_bytes
 
@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 # Seconds past a request's own timeout before the loop thread is taken to be stuck
 _LOOP_GRACE = 30
+
+_STATES_PATH = "/api/states/"
 
 
 class LoopThread:
@@ -90,30 +92,34 @@ class InProcessHttp:
         self._loop = instance.loop
 
     def get(self, url: str, *, timeout: float = 10, **_kwargs: Any) -> requests.Response:
-        return self._loop.run(self._get(url))
+        return self._loop.run(self._get(url), timeout + _LOOP_GRACE)
 
     def post(self, url: str, *, json: dict[str, Any] | None = None, timeout: float = 10, **_kwargs: Any) -> requests.Response:
-        return self._loop.run(self._post(url, json or {}, timeout), timeout + _LOOP_GRACE)
+        try:
+            return self._loop.run(asyncio.wait_for(self._post(url, json or {}), timeout), timeout + _LOOP_GRACE)
+        except TimeoutError as e:
+            raise requests.Timeout(f"POST {urlparse(url).path} did not finish within {timeout}s") from e
 
     def delete(self, url: str, **_kwargs: Any) -> requests.Response:
         return self._loop.run(self._delete(url))
 
     async def _get(self, url: str) -> requests.Response:
+        await asyncio.sleep(0)  # let writes already scheduled on the loop land before reading
         path = urlparse(url).path
         if path == "/api/config":
             return _response(url, 200, self._hass.config.as_dict())
-        if path.startswith("/api/states/"):
-            state = self._hass.states.get(path.removeprefix("/api/states/"))
+        if path.startswith(_STATES_PATH):
+            state = self._hass.states.get(path.removeprefix(_STATES_PATH))
             if state is None:
                 return _response(url, 404, {"message": "Entity not found."})
             return _response(url, 200, state.as_dict_json)
         return _response(url, 404, {"message": f"The unit test environment has no GET {path}"})
 
-    async def _post(self, url: str, body: dict[str, Any], timeout: float) -> requests.Response:
+    async def _post(self, url: str, body: dict[str, Any]) -> requests.Response:
         parsed = urlparse(url)
-        if parsed.path.startswith("/api/states/"):
+        if parsed.path.startswith(_STATES_PATH):
             try:
-                self._hass.states.async_set(parsed.path.removeprefix("/api/states/"), body["state"], body.get("attributes"))
+                self._hass.states.async_set(parsed.path.removeprefix(_STATES_PATH), body["state"], body.get("attributes"))
             except HomeAssistantError as e:
                 return _response(url, 400, {"message": str(e)})
             await self._instance.settle()
@@ -122,18 +128,15 @@ class InProcessHttp:
         domain, action = parsed.path.removeprefix("/api/services/").split("/")
         wants_response = "return_response" in parse_qs(parsed.query, keep_blank_values=True)
         call = self._hass.async_create_task(self._hass.services.async_call(domain, action, body, blocking=True, return_response=wants_response))
-        done, _pending = await asyncio.wait({call}, timeout=timeout)
-        if not done:
-            raise requests.Timeout(f"{domain}.{action} did not finish within {timeout}s")
         try:
-            service_response = call.result()
+            service_response = await asyncio.shield(call)  # a request that times out leaves the action running, as over HTTP
         except (HomeAssistantError, ServiceNotFound, probatio.Invalid) as e:
             return _response(url, 400, {"message": str(e)})
         await self._instance.settle()
         return _response(url, 200, {"service_response": service_response} if wants_response else [])
 
     async def _delete(self, url: str) -> requests.Response:
-        entity_id = urlparse(url).path.removeprefix("/api/states/")
+        entity_id = urlparse(url).path.removeprefix(_STATES_PATH)
         if not self._hass.states.async_remove(entity_id):
             return _response(url, 404, {"message": "Entity not found."})
         await self._instance.settle()
@@ -155,7 +158,7 @@ class InProcessWebSocket:
         self._inbox: list[dict[str, Any]] = []
         self.sock = _NoSocket()
 
-    def connect(self, url: str, timeout: float | None = None) -> None:
+    def connect(self, *_args: Any, **_kwargs: Any) -> None:
         self._inbox.append({"type": "auth_required"})
 
     def send(self, payload: str) -> None:
@@ -181,10 +184,11 @@ class InProcessWebSocket:
         """Nothing to close."""
 
 
-async def register_action_response(hass: HomeAssistant, domain: str, action: str, response: dict[str, Any]) -> None:
+def register_action_response(hass: HomeAssistant, domain: str, action: str, response: dict[str, Any]) -> None:
     """Register ``domain.action`` so that it answers every call with ``response``."""
 
-    async def respond(call: ServiceCall) -> ServiceResponse:
+    @callback
+    def respond(call: ServiceCall) -> ServiceResponse:
         return json.loads(json.dumps(response)) if call.return_response else None
 
-    hass.services.async_register(domain, action, respond, supports_response=SupportsResponse.OPTIONAL)
+    hass.services.register(domain, action, respond, supports_response=SupportsResponse.OPTIONAL)
