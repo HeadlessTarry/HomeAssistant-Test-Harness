@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
 
+import probatio
 from homeassistant.components import rest_command
 from homeassistant.core import HomeAssistant as HassCore
 from homeassistant.helpers.template import async_load_custom_templates
@@ -82,7 +83,10 @@ async def _register_rest_command(instance: UnitInstance, config_root: Path, name
     definition = rest_command_definition(config_root, name)
     if not await async_setup_component(instance.hass, "network", {}):  # the HTTP session rest_command uses needs it
         raise RuntimeError("Home Assistant's network integration failed to set up")
-    config = rest_command.CONFIG_SCHEMA({"rest_command": {name: definition}})
+    try:
+        config = rest_command.CONFIG_SCHEMA({"rest_command": {name: definition}})
+    except probatio.Invalid as e:
+        raise HomeAssistantClientError(f"rest_command.{name} in {config_root / 'configuration.yaml'} is invalid: {e}") from e
     await rest_command.async_setup(instance.hass, config)
     await instance.settle()
 

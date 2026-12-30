@@ -5,6 +5,7 @@ for its value. One that cannot be resolved elsewhere in the file therefore has n
 """
 
 import contextlib
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 import yaml
 from annotatedyaml import YAMLException
-from annotatedyaml.loader import PythonSafeLoader
+from annotatedyaml.loader import FastSafeLoader, PythonSafeLoader
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import Secrets, load_yaml
 
@@ -24,7 +25,7 @@ _CORE_SETTINGS = ("time_zone", "latitude", "longitude", "elevation", "unit_syste
 class ProjectSecrets(Secrets):
     """The project's secrets: its ``fakesecrets.yaml`` stands in when its root has no ``secrets.yaml``."""
 
-    def get(self, requester_path: str, secret: str) -> str:
+    def get(self, requester_path: str, secret: str) -> Any:
         try:
             return super().get(requester_path, secret)
         except YAMLException:
@@ -34,7 +35,7 @@ class ProjectSecrets(Secrets):
             values = load_yaml(str(fake))
             if not isinstance(values, dict) or secret not in values:
                 raise
-            return str(values[secret])
+            return values[secret]
 
 
 @dataclass(frozen=True)
@@ -42,20 +43,27 @@ class _Value:
     """A value in a project's YAML, resolved only when asked for."""
 
     secrets: Secrets
-    loader: PythonSafeLoader | None = None
+    loader: FastSafeLoader | PythonSafeLoader | None = None
     node: yaml.Node | None = None
-    built: Any = None  # the value itself, for what has no node of its own
+    literal: Any = None  # the value itself, for what has no node of its own
 
     @classmethod
     def of_file(cls, path: Path, secrets: Secrets) -> _Value:
+        loader: FastSafeLoader | PythonSafeLoader
         with path.open(encoding="utf-8") as stream:
-            loader = PythonSafeLoader(stream, secrets)  # reads the file's name, for relative paths
-            node = loader.get_single_node()
+            # The loaders Home Assistant tries, in its order: the fast one reads some files the other refuses
+            try:
+                loader = FastSafeLoader(stream, secrets)
+                node = loader.get_single_node()
+            except yaml.YAMLError:
+                stream.seek(0)
+                loader = PythonSafeLoader(stream, secrets)  # words its errors better
+                node = loader.get_single_node()
         return cls(secrets, loader, node)
 
     def resolve(self) -> Any:
         if self.loader is None or self.node is None:
-            return self.built
+            return self.literal
         return self.loader.construct_document(self.node)
 
     def members(self) -> dict[str, _Value]:
@@ -63,6 +71,8 @@ class _Value:
         if self.loader is not None and self.node is not None:
             if self.node.tag == "!include":
                 return self.of_file(Path(self.loader.name).parent / self.node.value, self.secrets).members()
+            if self.node.tag == "!include_dir_merge_named":
+                return _merged_members(Path(self.loader.name).parent / self.node.value, self.secrets)
             if isinstance(self.node, yaml.MappingNode):
                 self.loader.flatten_mapping(self.node)  # applies ``<<:`` merge keys
                 return {str(self.loader.construct_document(key)): _Value(self.secrets, self.loader, value) for key, value in self.node.value}
@@ -71,7 +81,20 @@ class _Value:
             return {}
         if not isinstance(value, dict):
             raise HomeAssistantError(f"expected a mapping, got {value!r}")
-        return {str(key): _Value(self.secrets, built=item) for key, item in value.items()}
+        return {str(key): _Value(self.secrets, literal=item) for key, item in value.items()}
+
+
+def _merged_members(folder: Path, secrets: Secrets) -> dict[str, _Value]:
+    """The members of ``!include_dir_merge_named``, which takes the mappings of a folder's files and skips the rest."""
+    members: dict[str, _Value] = {}
+    for directory, subdirectories, files in os.walk(folder):
+        subdirectories[:] = [name for name in subdirectories if not name.startswith(".")]
+        for name in sorted(files):
+            if name.endswith(".yaml") and not name.startswith(".") and name != "secrets.yaml":
+                file = _Value.of_file(Path(directory) / name, secrets)
+                if isinstance(file.node, yaml.MappingNode):
+                    members.update(file.members())
+    return members
 
 
 @contextlib.contextmanager

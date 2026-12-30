@@ -14,6 +14,7 @@ TIME_ZONE_BY_REFERENCE = "homeassistant:\n  time_zone: !secret tz\n"
 
 def write(root: Path, files: dict[str, str]) -> None:
     for name, content in files.items():
+        (root / name).parent.mkdir(exist_ok=True)
         (root / name).write_text(content, encoding="utf-8")
 
 
@@ -119,3 +120,54 @@ def test_a_template_definition_file_takes_a_secret_from_fakesecrets(home_assista
     home_assistant.given_template_entities("templates.yaml")
 
     home_assistant.assert_entity_state("sensor.greeting", "hello")
+
+
+@pytest.mark.parametrize(
+    "project",
+    [
+        pytest.param({"configuration.yaml": 'homeassistant:\n  time_zone:\t"Europe/London"\n'}, id="tab after a key"),
+        pytest.param(
+            {"configuration.yaml": "homeassistant: !include_dir_merge_named core\n", "core/a.yaml": 'time_zone: "Europe/London"\n', "core/b.yaml": "packages:\n  one: !include one.yaml\n"},
+            id="merged folder",
+        ),
+    ],
+    indirect=True,
+)
+@pytest.mark.usefixtures("project")
+def test_the_time_zone_of_a_configuration_home_assistant_can_read(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.get_config()["time_zone"] == "Europe/London"
+
+
+@pytest.mark.parametrize(
+    "project",
+    [{"configuration.yaml": "homeassistant:\n  elevation: !secret height\n  latitude: !secret unset\n", "fakesecrets.yaml": "height: 12.5\nunset:\n"}],
+    indirect=True,
+)
+@pytest.mark.usefixtures("project")
+def test_a_fake_secret_keeps_its_type(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.get_config()["elevation"] == 12
+
+
+@pytest.mark.parametrize(
+    ("project", "reason"),
+    [
+        pytest.param({"configuration.yaml": "rest_command:\n  get_price:\n    method: get\n"}, "url", id="invalid definition"),
+    ],
+    indirect=["project"],
+)
+@pytest.mark.usefixtures("project")
+def test_an_invalid_rest_command_fails_with_the_reason(home_assistant: HomeAssistant, reason: str) -> None:
+    with pytest.raises(HomeAssistantClientError, match=reason):
+        home_assistant.given_a_rest_command_response("rest_command.get_price", RestCommandResponse())
+
+
+@pytest.mark.parametrize(
+    "project",
+    [{"configuration.yaml": "rest_command: !include_dir_merge_named rest\n", "rest/a.yaml": "get_price:\n  url: http://prices.invalid\n", "rest/b.yaml": "other:\n  url: !secret token\n"}],
+    indirect=True,
+)
+@pytest.mark.usefixtures("project")
+def test_a_rest_command_in_a_merged_folder_is_stubbed(home_assistant: HomeAssistant) -> None:
+    home_assistant.given_a_rest_command_response("rest_command.get_price", RestCommandResponse(content={"price": 7}))
+
+    assert home_assistant.call_action_with_response("rest_command", "get_price")["content"] == {"price": 7}

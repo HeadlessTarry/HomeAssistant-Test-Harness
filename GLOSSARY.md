@@ -108,7 +108,7 @@ _Avoid_: Deploying config, installing config, loading config
 
 **Fake secrets**:
 A `fakesecrets.yaml` file at the root of the downstream project's Home Assistant configuration, holding placeholder values for its `!secret` references.
-When deploying configuration, the test harness deploys it as `secrets.yaml` unless a `secrets.yaml` is deployed too; a real `secrets.yaml` always wins.
+When deploying configuration, the test harness deploys it as `secrets.yaml` unless a `secrets.yaml` is deployed too; the unit test environment reads it in place. A real `secrets.yaml` always wins.
 _Avoid_: Dummy secrets, test secrets
 
 **Dynamically registering virtual entities**:

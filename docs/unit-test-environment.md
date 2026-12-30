@@ -62,9 +62,8 @@ Everything else in your configuration stays out: load what a test needs with `gi
 
 ### 🔑 Secrets
 
-With no `secrets.yaml` at the configuration root, its `fakesecrets.yaml` supplies the secrets, for the settings above and for template definition files.
-A `secrets.yaml` there is used alone. These are the [integration test environment's rules](usage.md#-secrets-fakesecretsyaml), except that
-`ha_exclude_files` does not apply to unit tests: an excluded file is read like any other.
+`!secret` in anything a unit test reads follows the [integration test environment's `fakesecrets.yaml` rules](usage.md#-secrets),
+except that `ha_exclude_files` does not apply to unit tests: an excluded file is read like any other.
 
 ### 🛑 When your configuration cannot be read
 
