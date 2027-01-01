@@ -92,7 +92,7 @@ When the `time_machine` fixture is used through the harness, every argument is m
 
 **DST edge cases:**
 
-- **Non-existent time** (spring-forward gap, e.g. `hour=1, minute=30` in Europe/London): raises `ValueError` when the gap is still ahead on the first matching date and the free arguments allow no other moment on that date. A gap already past counts as a passed time, and `minute=30` from 00:45 lands on 02:30.
+- **Non-existent time** (spring-forward gap, e.g. `hour=1, minute=30` in Europe/London): raises `ValueError` when the gap is still ahead on the first matching date and the free arguments allow no other moment on that date. When the free arguments allow another moment, it is used: on the spring-forward date, `minute=30` from 00:45 lands on 02:30. A gap already past counts as a passed time.
 - **Ambiguous time** (fall-back, e.g. `hour=1, minute=30`, which occurs twice): the next upcoming occurrence is chosen.
 
 **Parameters:**
