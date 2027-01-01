@@ -2,7 +2,7 @@
 
 import logging
 from calendar import monthrange
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 from itertools import product
@@ -179,27 +179,12 @@ class TimeMachine:
         """
         tz = self._tz or UTC
         now = current_time.replace(tzinfo=UTC)
-        local_now = now.astimezone(tz).replace(tzinfo=None)
-        day = local_now.date()
+        day = now.astimezone(tz).date()
 
         while True:
             if date_matches(day):
-                earliest: datetime | None = None
-                skipped: datetime | None = None
-                for hour, minute, second in product(hours, minutes, seconds):
-                    wall = datetime.combine(day, dt_time(hour, minute, second))
-                    instants = [wall.replace(tzinfo=tz, fold=fold).astimezone(UTC) for fold in (0, 1)]
-                    # Only a time inside a spring-forward gap fails to survive the round trip through UTC.
-                    if instants[0].astimezone(tz).replace(tzinfo=None) != wall:
-                        if skipped is None and wall > local_now:
-                            skipped = wall
-                        continue
-                    upcoming = [instant for instant in instants if instant >= now]
-                    if upcoming and (earliest is None or upcoming[0] < earliest):
-                        earliest = upcoming[0]
-                    # Later wall times cannot come earlier once the first occurrence of this one is upcoming.
-                    if instants[0] >= now:
-                        break
+                walls = (datetime.combine(day, dt_time(hour, minute, second)) for hour, minute, second in product(hours, minutes, seconds))
+                earliest, skipped = self._scan_date(walls, now)
                 if earliest is not None:
                     return earliest.replace(tzinfo=None)
                 if skipped is not None:
@@ -210,6 +195,38 @@ class TimeMachine:
                         f"or use fast_forward() to advance to the exact moment you need."
                     )
             day += timedelta(days=1)
+
+    def _scan_date(self, walls: Iterable[datetime], now: datetime) -> tuple[datetime | None, datetime | None]:
+        """Scan one local date's matching wall-clock times for the earliest instant not yet passed.
+
+        Args:
+            walls: Naive local times on one date, ascending.
+            now: Current fake time, aware UTC.
+
+        Returns:
+            The earliest upcoming instant in UTC, or None if there is none, and the first time still
+            ahead that a spring-forward gap skips, or None if the scan met no such time.
+        """
+        tz = self._tz or UTC
+        local_now = now.astimezone(tz).replace(tzinfo=None)
+        earliest: datetime | None = None
+        skipped: datetime | None = None
+
+        for wall in walls:
+            instants = [wall.replace(tzinfo=tz, fold=fold).astimezone(UTC) for fold in (0, 1)]
+            # Only a time inside a spring-forward gap fails to survive the round trip through UTC.
+            if instants[0].astimezone(tz).replace(tzinfo=None) != wall:
+                if skipped is None and wall > local_now:
+                    skipped = wall
+                continue
+            upcoming = [instant for instant in instants if instant >= now]
+            if upcoming and (earliest is None or upcoming[0] < earliest):
+                earliest = upcoming[0]
+            # Later wall times cannot come earlier once the first occurrence of this one is upcoming.
+            if instants[0] >= now:
+                break
+
+        return earliest, skipped
 
     def _set_time(self, target_dt: datetime, log_message: str, error_message_prefix: str) -> None:
         """Apply time change via WebSocket and update internal state.
