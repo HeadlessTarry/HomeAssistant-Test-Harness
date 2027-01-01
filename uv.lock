@@ -1137,7 +1137,6 @@ name = "ha-integration-test-harness"
 version = "0.27.1"
 source = { editable = "." }
 dependencies = [
-    { name = "python-dateutil" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "websocket-client" },
@@ -1156,7 +1155,6 @@ dev = [
     { name = "mypy" },
     { name = "prek" },
     { name = "pytest" },
-    { name = "types-python-dateutil" },
     { name = "types-pyyaml" },
     { name = "types-requests" },
 ]
@@ -1164,7 +1162,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "homeassistant", marker = "extra == 'unit'", specifier = ">=2026.9.0" },
-    { name = "python-dateutil", specifier = ">=2.8.0" },
     { name = "pyyaml", specifier = ">=6.0.0" },
     { name = "requests", specifier = ">=2.31.0" },
     { name = "websocket-client", specifier = ">=1.8.0" },
@@ -1179,7 +1176,6 @@ dev = [
     { name = "mypy", specifier = ">=1.0.0" },
     { name = "prek", specifier = ">=0.6.1" },
     { name = "pytest", specifier = ">=9.0.3" },
-    { name = "types-python-dateutil" },
     { name = "types-pyyaml", specifier = ">=6.0.0" },
     { name = "types-requests", specifier = ">=2.33.0.20260513" },
 ]
@@ -2600,15 +2596,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/53/a3/1585216310e344e8102c22482f6060c7a6ea0322b63e026372e6dcefcfd6/truststore-0.10.4.tar.gz", hash = "sha256:9d91bd436463ad5e4ee4aba766628dd6cd7010cf3e2461756b3303710eebc301", size = 26169, upload-time = "2025-08-12T18:49:02.73Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/19/97/56608b2249fe206a67cd573bc93cd9896e1efb9e98bce9c163bcdc704b88/truststore-0.10.4-py3-none-any.whl", hash = "sha256:adaeaecf1cbb5f4de3b1959b42d41f6fab57b2b1666adb59e89cb0b53361d981", size = 18660, upload-time = "2025-08-12T18:49:01.46Z" },
-]
-
-[[package]]
-name = "types-python-dateutil"
-version = "2.9.0.20261122"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9c/e1/061ae807e1d0dc1cd54ae2b43e04bbda4faa80d5ce2b81ed1bedd34d2c27/types_python_dateutil-2.9.0.20261122.tar.gz", hash = "sha256:1db0012e9e63028891e36fd8a9f685dc4e8cf89353fbefcf6b1eb55538e9f7ed", size = 17919, upload-time = "2026-11-22T08:59:23.569Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a1/46/38042f56835e926128d129e1d327bef8bf3803ec791af393f9f5e827bc96/types_python_dateutil-2.9.0.20261122-py3-none-any.whl", hash = "sha256:c2c257d7ce04f8ede622bb2452223461ee3016872f59d2351522723073e226ff", size = 18519, upload-time = "2026-11-22T08:59:22.835Z" },
 ]
 
 [[package]]

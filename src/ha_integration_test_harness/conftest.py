@@ -235,7 +235,7 @@ def time_machine(docker: DockerComposeManager, home_assistant: HomeAssistant) ->
     via WebSocket commands to the ha_test_harness custom component, which applies
     an in-process time offset to HA's time functions.
 
-    **IMPORTANT**: The public API (fast_forward, jump_to_next) only moves time forward.
+    **IMPORTANT**: The public API (fast_forward, jump_to_next) never moves time backward.
     The fixture is session-scoped, meaning time persists across all tests in the session.
     Tests that depend on specific time conditions must explicitly advance time to the
     desired state at the start of the test.

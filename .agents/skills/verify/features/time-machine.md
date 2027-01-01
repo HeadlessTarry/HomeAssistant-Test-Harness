@@ -40,6 +40,6 @@ Drive both steps in one test, in this order, printing `get_state("input_boolean.
 
 ## Gotchas
 
-- Time persists across every test in the session and only moves forward. Keep the journey in one test, or order tests so each target lies ahead of the last.
-- `jump_to_next` lands on the next occurrence after now, which may be tomorrow; assert on states, not on wall-clock dates.
+- Time persists across every test in the session and never moves backward. Keep the journey in one test, or order tests so each target lies ahead of the last.
+- `jump_to_next` lands on the next occurrence at or after now, which may be tomorrow; assert on states, not on wall-clock dates.
 - The time zone follows HA's configuration, `UTC` in a scaffolded project.

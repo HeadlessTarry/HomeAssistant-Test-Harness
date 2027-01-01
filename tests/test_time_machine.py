@@ -6,6 +6,7 @@ real, and only the HTTP and WebSocket boundaries are faked.
 
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -112,15 +113,15 @@ class TestJumpToNext:
         [
             pytest.param({"hour": 15}, utc(2027, 1, 13, 15), id="later-hour-today"),
             pytest.param({"hour": 9, "minute": 15}, utc(2027, 1, 14, 9, 15), id="passed-hour-tomorrow"),
-            pytest.param({"day": "Friday"}, utc(2027, 1, 15, 12), id="weekday-this-week"),
-            pytest.param({"day": "wed"}, utc(2027, 1, 20, 12), id="todays-weekday-next-week"),
+            pytest.param({"day": "Friday"}, utc(2027, 1, 15), id="weekday-this-week"),
+            pytest.param({"day": "wed"}, utc(2027, 1, 13, 12), id="todays-weekday-stays"),
             pytest.param({"day": "Wednesday", "hour": 9}, utc(2027, 1, 20, 9), id="todays-weekday-at-passed-hour"),
             pytest.param({"day": "Mon", "hour": 10}, utc(2027, 1, 18, 10), id="weekday-and-hour"),
-            pytest.param({"month": "Feb"}, utc(2027, 2, 13, 12), id="later-month-this-year"),
-            pytest.param({"month": "JANUARY"}, utc(2028, 1, 13, 12), id="current-month-next-year"),
-            pytest.param({"day_of_month": 20}, utc(2027, 1, 20, 12), id="later-day-this-month"),
-            pytest.param({"day_of_month": 1}, utc(2027, 2, 1, 12), id="passed-day-next-month"),
-            pytest.param({"month": "Feb", "day": "Monday", "hour": 10}, utc(2027, 2, 15, 10), id="month-weekday-and-hour"),
+            pytest.param({"month": "Feb"}, utc(2027, 2, 1), id="later-month-this-year"),
+            pytest.param({"month": "JANUARY"}, utc(2027, 1, 13, 12), id="current-month-stays"),
+            pytest.param({"day_of_month": 20}, utc(2027, 1, 20), id="later-day-this-month"),
+            pytest.param({"day_of_month": 1}, utc(2027, 2, 1), id="passed-day-next-month"),
+            pytest.param({"month": "Feb", "day": "Monday", "hour": 10}, utc(2027, 2, 1, 10), id="month-weekday-and-hour"),
         ],
     )
     def test_jumps_to_next_matching_time(self, machine: TimeMachine, clock: FakeHaClock, constraints: dict[str, Any], expected: datetime) -> None:
@@ -128,19 +129,20 @@ class TestJumpToNext:
 
         assert clock.now == expected
 
-    def test_month_keeps_day_or_clamps_to_month_end(self, machine: TimeMachine, clock: FakeHaClock) -> None:
+    def test_month_without_a_day_lands_on_its_first_day(self, machine: TimeMachine, clock: FakeHaClock) -> None:
         clock.now = utc(2027, 1, 31, 12)
 
         machine.jump_to_next(month="Feb")
 
-        assert clock.now == utc(2027, 2, 28, 12)
+        assert clock.now == utc(2027, 2, 1)
 
     def test_day_of_month_missing_from_this_month_moves_to_next_month(self, machine: TimeMachine, clock: FakeHaClock) -> None:
         clock.now = utc(2027, 2, 10, 12)
 
         machine.jump_to_next(day_of_month=31)
 
-        assert clock.now == utc(2027, 3, 31, 12)
+        # Midnight in London, which is on summer time by then.
+        assert clock.now == utc(2027, 3, 30, 23)
 
     def test_takes_hours_as_london_wall_clock_time_in_summer(self, machine: TimeMachine, clock: FakeHaClock) -> None:
         clock.now = utc(2027, 7, 14, 12)
@@ -202,6 +204,98 @@ class TestJumpToNext:
         machine.jump_to_next(minute=30)
 
         assert clock.now == utc(2027, 1, 13, 15, 30)
+
+
+def local(text: str, timezone: str = "Europe/London") -> datetime:
+    """The instant of a wall-clock time such as ``2027-10-31 01:30 GMT``; the abbreviation picks the side of a repeated hour."""
+    wall, abbreviation = text.rsplit(" ", 1)
+    for fold in (0, 1):
+        moment = datetime.fromisoformat(wall).replace(tzinfo=ZoneInfo(timezone), fold=fold)
+        if moment.tzname() == abbreviation:
+            return moment.astimezone(UTC)
+    raise AssertionError(f"{wall} is never {abbreviation} in {timezone}")
+
+
+class TestJumpToNextLanding:
+    @pytest.mark.parametrize(
+        ("start", "constraints", "expected"),
+        [
+            ("2026-12-31 23:08 GMT", {"month": "Mar", "day_of_month": 31, "hour": 22, "minute": 30}, "2027-03-31 22:30 BST"),
+            ("2026-07-01 00:30 BST", {"day_of_month": 1, "hour": 12, "minute": 0}, "2026-07-01 12:00 BST"),
+            ("2026-07-01 00:30 BST", {"day": "Wed", "hour": 12, "minute": 0}, "2026-07-01 12:00 BST"),
+            ("2026-07-01 00:30 BST", {"month": "Aug", "hour": 12, "minute": 0}, "2026-08-01 12:00 BST"),
+            ("2026-07-15 00:30 BST", {"day_of_month": 15, "hour": 12, "minute": 0}, "2026-07-15 12:00 BST"),
+            ("2026-07-01 00:30 BST", {"day_of_month": 1}, "2026-07-01 00:30 BST"),
+            ("2026-07-01 13:00 BST", {"day_of_month": 1, "hour": 12, "minute": 0}, "2026-08-01 12:00 BST"),
+            ("2026-07-01 13:00 BST", {"day": "Wed", "hour": 12, "minute": 0}, "2026-07-08 12:00 BST"),
+            ("2026-07-01 13:00 BST", {"month": "Jul", "hour": 12, "minute": 0}, "2026-07-02 12:00 BST"),
+            ("2026-07-01 09:00 BST", {"month": "Jul", "day_of_month": 15}, "2026-07-15 00:00 BST"),
+            ("2026-07-15 09:00 BST", {"month": "Jul", "day_of_month": 15}, "2026-07-15 09:00 BST"),
+            ("2026-07-15 09:00 BST", {"month": "Jul", "day_of_month": 15, "hour": 12, "minute": 0}, "2026-07-15 12:00 BST"),
+            ("2026-07-15 13:00 BST", {"month": "Jul", "day_of_month": 15, "hour": 12, "minute": 0}, "2027-07-15 12:00 BST"),
+            ("2026-07-16 09:00 BST", {"month": "Jul", "day_of_month": 15}, "2027-07-15 00:00 BST"),
+            ("2026-07-01 09:00 BST", {"month": "Jul", "day": "Monday"}, "2026-07-06 00:00 BST"),
+            ("2026-07-28 09:00 BST", {"month": "Jul", "day": "Monday"}, "2027-07-05 00:00 BST"),
+            ("2026-07-15 14:30:20 BST", {"day": "Monday"}, "2026-07-20 00:00:00 BST"),
+            ("2026-07-15 14:30:20 BST", {"month": "Aug"}, "2026-08-01 00:00:00 BST"),
+            ("2026-07-15 14:30:20 BST", {"day_of_month": 1, "day": "Monday"}, "2027-02-01 00:00:00 GMT"),
+            ("2026-07-15 14:30:20 BST", {"hour": 14, "minute": 30}, "2026-07-15 14:30:20 BST"),
+            ("2026-07-15 14:30:20 BST", {"time": time(14, 30)}, "2026-07-16 14:30:00 BST"),
+            ("2026-07-15 14:30:20 BST", {"minute": 15}, "2026-07-15 15:15:00 BST"),
+            ("2026-07-15 14:30:20 BST", {"hour": 16}, "2026-07-15 16:00:00 BST"),
+            ("2026-07-15 14:30:20 BST", {}, "2026-07-15 14:30:20 BST"),
+            ("2026-07-15 13:00 BST", {"month": "Feb", "day_of_month": 29}, "2028-02-29 00:00 GMT"),
+            ("2026-03-29 10:00 BST", {"hour": 1, "minute": 30}, "2026-03-30 01:30 BST"),
+            ("2026-03-29 00:45 GMT", {"minute": 30}, "2026-03-29 02:30 BST"),
+            ("2026-10-25 01:45 BST", {"hour": 1, "minute": 30}, "2026-10-25 01:30 GMT"),
+        ],
+    )
+    def test_lands_on_the_earliest_matching_london_moment(self, machine: TimeMachine, clock: FakeHaClock, start: str, constraints: dict[str, Any], expected: str) -> None:
+        clock.now = local(start)
+
+        machine.jump_to_next(**constraints)
+
+        assert clock.now == local(expected)
+
+    @pytest.mark.parametrize(
+        ("timezone", "start", "constraints", "expected"),
+        [
+            ("America/New_York", "2026-06-30 22:00 EDT", {"day_of_month": 1, "hour": 12, "minute": 0}, "2026-07-01 12:00 EDT"),
+            ("Australia/Sydney", "2026-07-02 06:00 AEST", {"day": "Thu", "hour": 12, "minute": 0}, "2026-07-02 12:00 AEST"),
+        ],
+    )
+    def test_matches_in_the_configured_timezone(self, fake_http: FakeHttp, ha_client: HomeAssistant, clock: FakeHaClock, timezone: str, start: str, constraints: dict[str, Any], expected: str) -> None:
+        fake_http.on("GET", "/api/config", {"time_zone": timezone})
+        time_machine = create_time_machine(ha_client)
+        clock.now = local(start, timezone)
+
+        time_machine.jump_to_next(**constraints)
+
+        assert clock.now == local(expected, timezone)
+
+    def test_matches_calendar_constraints_in_utc_without_a_timezone(self, fake_http: FakeHttp, ha_client: HomeAssistant, clock: FakeHaClock) -> None:
+        fake_http.on("GET", "/api/config", {})
+        time_machine = create_time_machine(ha_client)
+        clock.now = utc(2026, 6, 30, 23, 30)
+
+        time_machine.jump_to_next(day_of_month=1)
+
+        assert clock.now == utc(2026, 7, 1)
+
+    @pytest.mark.parametrize(
+        ("start", "constraints", "message"),
+        [
+            ("2026-07-15 13:00 BST", {"month": "Feb", "day_of_month": 30}, "No date matches"),
+            ("2026-03-28 22:00 GMT", {"day": "Sun", "hour": 1, "minute": 30}, "does not exist on 2026-03-29"),
+        ],
+    )
+    def test_rejects_a_moment_that_cannot_be_reached_without_moving_time(self, machine: TimeMachine, clock: FakeHaClock, start: str, constraints: dict[str, Any], message: str) -> None:
+        clock.now = local(start)
+
+        with pytest.raises(ValueError, match=message):
+            machine.jump_to_next(**constraints)
+
+        assert clock.now == local(start)
 
 
 class TestJumpToNextTime:

@@ -20,10 +20,13 @@ def test_entity_state(home_assistant):
 ## Time-Based Test
 
 ```python
+from datetime import time
+
+
 def test_scheduled_automation(home_assistant, time_machine):
     """Test automation that triggers at specific time."""
     # Jump to next Monday at 10:00 AM
-    time_machine.jump_to_next(day="Monday", hour=10, minute=0)
+    time_machine.jump_to_next(day="Monday", time=time(10, 0))
 
     # Verify automation triggered
     home_assistant.assert_entity_state("light.morning", "on", timeout=5)
