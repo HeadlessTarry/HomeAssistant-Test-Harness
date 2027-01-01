@@ -1,13 +1,13 @@
 """Time manipulation utilities for integration tests."""
 
 import logging
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from calendar import monthrange
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
+from itertools import product
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-from dateutil.relativedelta import relativedelta
 
 from .exceptions import TimeMachineError
 
@@ -68,9 +68,9 @@ class TimeMachine:
     This class enables deterministic testing of time-based automations by allowing
     tests to advance time forward in the containerized Home Assistant environment.
 
-    **IMPORTANT LIMITATION**: The public API (fast_forward, jump_to_next) only moves
-    time forward, never backward. This is a design constraint to prevent test
-    interdependence.
+    **IMPORTANT LIMITATION**: The public API (fast_forward, jump_to_next) never moves
+    time backward, and jump_to_next stays put when the current time already matches.
+    This is a design constraint to prevent test interdependence.
 
     The TimeMachine is session-scoped, meaning time persists across all tests in a
     test session. Tests that depend on specific time conditions must explicitly
@@ -95,9 +95,9 @@ class TimeMachine:
             get_current_time_ws: Callback to get current fake time via WebSocket.
             on_time_set: Optional callback to invoke after setting time (e.g., for post-time-change hooks).
             get_entity_state: Optional callback to get entity state (e.g., for sunrise/sunset times).
-            timezone: IANA timezone name (e.g. "Europe/London") used by ``jump_to_next`` to
-                interpret ``hour``/``minute``/``second`` arguments as local wall-clock time.
-                When ``None`` (the default), those arguments are treated as UTC.
+            timezone: IANA timezone name (e.g. "Europe/London") in which
+                ``jump_to_next`` matches all of its arguments, calendar and time of day.
+                When ``None`` (the default), they are matched in UTC.
                 Typically set to the timezone configured in Home Assistant so that test
                 arguments match the HA automations being tested.
             override_sun_callback: Optional callback to override sun conditions via WebSocket.
@@ -158,69 +158,58 @@ class TimeMachine:
         current_utc = self._get_current_time().replace(tzinfo=UTC)
         return current_utc.astimezone(self._tz)
 
-    def _local_time_to_utc(self, reference_utc: datetime, hour: int | None, minute: int | None, second: int | None, current_time: datetime) -> datetime:
-        """Apply hour/minute/second constraints in the configured local timezone, returning naive UTC.
+    def _find_next_match(self, current_time: datetime, date_matches: Callable[[date], bool], hours: Sequence[int], minutes: Sequence[int], seconds: Sequence[int]) -> datetime:
+        """Find the earliest moment, at or after ``current_time``, whose local date and time of day match.
 
-        Converts ``reference_utc`` to local time, applies the supplied h/m/s constraints, then
-        converts back to naive UTC with full DST handling:
-
-        - **Non-existent hour** (spring-forward gap): raises ``ValueError``.
-        - **Ambiguous hour** (fall-back): returns the first occurrence (fold=0) if it is still in
-          the future relative to ``current_time``, otherwise returns the second occurrence (fold=1).
+        Walks the local dates forward from today. A local time repeated by a fall-back has two
+        instants, and the earliest one not yet passed wins.
 
         Args:
-            reference_utc: Naive UTC datetime whose *date* establishes the target local date.
-            hour: Target local hour (already range-validated by the caller), or None to preserve.
-            minute: Target local minute (already range-validated by the caller), or None to preserve.
-            second: Target local second (already range-validated by the caller), or None to preserve.
-            current_time: Current naive UTC fake time used for ambiguous-hour resolution.
+            current_time: Current naive UTC fake time.
+            date_matches: Whether a local date satisfies the calendar arguments. It must accept some date.
+            hours: Acceptable local hours, ascending.
+            minutes: Acceptable local minutes, ascending.
+            seconds: Acceptable local seconds, ascending.
 
         Returns:
-            Naive UTC datetime representing the requested local wall-clock time.
+            The matching moment as naive UTC.
 
         Raises:
-            ValueError: If the resulting local time does not exist on the target date (spring-forward gap).
+            ValueError: If the first matching date only offers times that a spring-forward gap, still ahead, skips.
         """
-        assert self._tz is not None  # noqa: S101 - narrows the type for mypy; caller must check self._tz is set before calling this method
+        tz = self._tz or UTC
+        now = current_time.replace(tzinfo=UTC)
+        local_now = now.astimezone(tz).replace(tzinfo=None)
+        day = local_now.date()
 
-        # Convert the reference UTC datetime to local time to determine the target local date.
-        # The time components of local_naive are overwritten below; only the date is meaningful here.
-        local_naive = reference_utc.replace(tzinfo=UTC).astimezone(self._tz).replace(tzinfo=None)
-
-        if hour is not None:
-            local_naive = local_naive.replace(hour=hour)
-        if minute is not None:
-            local_naive = local_naive.replace(minute=minute)
-        if second is not None:
-            local_naive = local_naive.replace(second=second)
-
-        # Detect non-existent hour (spring-forward gap).
-        # Attaching the timezone with fold=0 and round-tripping through UTC back to local will
-        # return a different wall-clock time if the hour doesn't exist (the UTC instant maps to
-        # a time after the gap was skipped). The round trip must go through UTC: astimezone()
-        # to a datetime's own tzinfo returns it unchanged.
-        dt_aware_f0 = local_naive.replace(tzinfo=self._tz, fold=0)
-        back_local = dt_aware_f0.astimezone(UTC).astimezone(self._tz)
-        if back_local.hour != local_naive.hour or back_local.minute != local_naive.minute or back_local.second != local_naive.second:
-            tz_name = self._tz.key or str(self._tz)
-            raise ValueError(
-                f"The time {local_naive.strftime('%H:%M:%S')} does not exist on "
-                f"{local_naive.strftime('%Y-%m-%d')} in timezone {tz_name}: "
-                f"clocks spring forward past this time. Use a time outside the gap, "
-                f"or use fast_forward() to advance to the exact moment you need."
-            )
-
-        # Compute the UTC equivalent for both fold=0 and fold=1.
-        utc0 = dt_aware_f0.astimezone(UTC).replace(tzinfo=None)
-        utc1 = local_naive.replace(tzinfo=self._tz, fold=1).astimezone(UTC).replace(tzinfo=None)
-
-        if utc0 == utc1:
-            # Unambiguous: one unique UTC instant.
-            return utc0
-
-        # If both are in the past, utc1 is returned; the caller is responsible for
-        # detecting this and retrying on the next valid date.
-        return utc0 if utc0 > current_time else utc1
+        while True:
+            if date_matches(day):
+                earliest: datetime | None = None
+                skipped: datetime | None = None
+                for hour, minute, second in product(hours, minutes, seconds):
+                    wall = datetime.combine(day, dt_time(hour, minute, second))
+                    instants = [wall.replace(tzinfo=tz, fold=fold).astimezone(UTC) for fold in (0, 1)]
+                    # Only a time inside a spring-forward gap fails to survive the round trip through UTC.
+                    if instants[0].astimezone(tz).replace(tzinfo=None) != wall:
+                        if skipped is None and wall > local_now:
+                            skipped = wall
+                        continue
+                    upcoming = [instant for instant in instants if instant >= now]
+                    if upcoming and (earliest is None or upcoming[0] < earliest):
+                        earliest = upcoming[0]
+                    # Later wall times cannot come earlier once the first occurrence of this one is upcoming.
+                    if instants[0] >= now:
+                        break
+                if earliest is not None:
+                    return earliest.replace(tzinfo=None)
+                if skipped is not None:
+                    raise ValueError(
+                        f"The time {skipped.strftime('%H:%M:%S')} does not exist on "
+                        f"{skipped.strftime('%Y-%m-%d')} in timezone {tz}: "
+                        f"clocks spring forward past this time. Use a time outside the gap, "
+                        f"or use fast_forward() to advance to the exact moment you need."
+                    )
+            day += timedelta(days=1)
 
     def _set_time(self, target_dt: datetime, log_message: str, error_message_prefix: str) -> None:
         """Apply time change via WebSocket and update internal state.
@@ -299,78 +288,60 @@ class TimeMachine:
         minute: int | None = None,
         second: int | None = None,
     ) -> None:
-        """Jump to the next occurrence of specified calendar constraints.
+        """Jump to the earliest moment, at or after the current fake time, that matches every argument.
 
-        This method advances time to the next datetime matching the specified constraints.
-        Constraints are applied in a specific order to ensure predictable behavior:
+        All arguments are optional and keyword-only, and all the given ones must match together:
+        ``day_of_month=1, day="Monday"`` is the next 1st that is a Monday. An argument left out
+        is free and takes whatever value gives the earliest match, so ``day="Monday"`` lands on
+        Monday 00:00:00 and ``hour=16`` lands on 16:00:00.
 
-        1. Month: Advance to the next occurrence of the specified month
-        2. Day of month: Set the day of the month (may advance to next month if needed)
-        3. Weekday: Advance to the next occurrence of the specified weekday
-        4. Time: Set hour/minute/second (preserving unspecified components)
-
-        All parameters are optional and keyword-only. Unspecified time components
-        (hour/minute/second) preserve their values from the current fake time, unless ``time``
-        is given.
+        A current fake time that already matches is itself the target, and fake time stays where
+        it is. From 14:30:20, ``hour=14, minute=30`` does not move, while ``time=time(14, 30)``
+        pins the second to 0 and lands on the next day. A call with no arguments does not move.
 
         Args:
             month: Month name ("Jan"/"January") or 3-char abbreviation (case-insensitive).
             day: Weekday name ("Mon"/"Monday") or 3-char abbreviation (case-insensitive).
-            day_of_month: Day of the month (1-31). Applied after month, before weekday.
+            day_of_month: Day of the month (1-31). Months that lack the day are skipped.
             time: Time of day as a naive ``datetime.time``, in place of ``hour``/``minute``/``second``.
-                It sets all three: ``time(1, 23)`` means 01:23:00, not 01:23 at the current fake
-                second. ``jump_to_next(time=time(1, 23))`` behaves exactly like
+                It sets all three: ``time(1, 23)`` means 01:23:00, so
+                ``jump_to_next(time=time(1, 23))`` behaves exactly like
                 ``jump_to_next(hour=1, minute=23, second=0)``. Fake time has whole-second
                 resolution, so microseconds are dropped. Cannot be combined with ``hour``,
                 ``minute`` or ``second``, and must not carry a ``tzinfo``.
-            hour: Hour of day (0-23). Preserves current hour if omitted.
-            minute: Minute (0-59). Preserves current minute if omitted.
-            second: Second (0-59). Preserves current second if omitted.
+            hour: Hour of day (0-23).
+            minute: Minute (0-59).
+            second: Second (0-59).
 
         Example:
-            # Jump to next Monday at current time
-            time_machine.jump_to_next(day="Monday")
+            # From Wed 2026-07-15 14:30:20
+            time_machine.jump_to_next(day="Monday")                    # Mon 2026-07-20 00:00:00
+            time_machine.jump_to_next(day="Monday", hour=10)           # Mon 2026-07-20 10:00:00
 
-            # Jump to next February, preserving current day and time
-            time_machine.jump_to_next(month="Feb")
-
-            # Jump to 1st of next month (or current month if before the 1st)
-            time_machine.jump_to_next(day_of_month=1)
-
-            # Complex: From Jan 31 14:30:00, jump to next Monday in February at 10:00:00
-            # Result: Feb 3 10:00:00 (1st of Feb is Sat, next Mon is 3rd, time set to 10:00)
-            time_machine.jump_to_next(month="Feb", day="Monday", hour=10)
-
-            # Constraint sequence example: From Tue Jan 31 14:30:00
-            # jump_to_next(day_of_month=1, day="Monday")
-            # Step 1: Set to Feb 1 14:30:00 (day_of_month=1, but Feb 1 is Saturday)
-            # Step 2: Advance to next Monday -> Feb 3 14:30:00
+            # From Wed 2026-07-15 14:30:20
+            time_machine.jump_to_next(month="Aug")                     # Sat 2026-08-01 00:00:00
+            time_machine.jump_to_next(day_of_month=1, day="Monday")    # Mon 2027-02-01 00:00:00
 
         **Timezone behaviour:**
         When the ``TimeMachine`` was constructed with a ``timezone`` (e.g. ``"Europe/London"``),
-        ``hour``, ``minute``, and ``second`` are interpreted as **local wall-clock time** in that
-        timezone. The internal fake time is always stored and written to the container as naive UTC,
-        so the conversion from local time → UTC is handled automatically — callers do not need to
-        know whether DST is currently active.
-
-        When no ``timezone`` was configured, ``hour``/``minute``/``second`` are applied as UTC
-        (the legacy behaviour).
+        every argument is matched against the **local** date and time in that timezone. The
+        internal fake time is always stored and written to the container as naive UTC, so the
+        conversion is handled automatically. Without a ``timezone``, arguments are matched in UTC.
 
         **DST edge cases (when timezone is configured):**
 
-        - **Non-existent hour** (spring-forward gap, e.g. ``hour=1, minute=30`` in Europe/London on
-          the spring-forward date): ``ValueError`` is raised with a message explaining which hour
-          is skipped and on which date.
-        - **Ambiguous hour** (fall-back, e.g. ``hour=1, minute=30`` on the fall-back date, which
-          occurs twice): the first occurrence (pre-transition, DST) is chosen if it has not yet
-          passed; otherwise the second occurrence (post-transition, standard time) is used. This
-          ensures the ``jump_to_next`` always lands on the *next* upcoming occurrence of the
-          requested local time.
+        - **Non-existent time** (spring-forward gap, e.g. ``hour=1, minute=30`` in Europe/London):
+          ``ValueError`` is raised when the gap is still ahead on the first matching date and the
+          free components allow no other moment on that date. A gap already past counts as a
+          passed time.
+        - **Ambiguous time** (fall-back, e.g. ``hour=1, minute=30``, which occurs twice): the
+          next upcoming occurrence is chosen.
 
         Raises:
-            ValueError: If month/day names are invalid, numeric values are out of range, the
-                requested hour does not exist in the configured timezone on the target date,
-                ``time`` is combined with ``hour``/``minute``/``second``, or ``time`` has a ``tzinfo``.
+            ValueError: If month/day names are invalid, numeric values are out of range, no date can
+                ever match ``month`` with ``day_of_month``, the requested time does not exist in the
+                configured timezone, ``time`` is combined with ``hour``/``minute``/``second``, or
+                ``time`` has a ``tzinfo``. Fake time does not move.
             TypeError: If any argument is passed by position.
             TimeMachineError: If time manipulation fails.
         """
@@ -382,95 +353,20 @@ class TimeMachine:
                 raise ValueError(f"'time' must not have a tzinfo (got {time.tzinfo!r}): the time of day is always local to the timezone configured in the harness.")
             hour, minute, second = time.hour, time.minute, time.second
 
-        current_time = self._get_current_time()
-        target_dt = current_time
-
-        # Step 1: Apply month constraint if specified
+        target_month: int | None = None
         if month is not None:
-            month_lower = month.lower()
-            if month_lower not in MONTH_NAMES:
+            target_month = MONTH_NAMES.get(month.lower())
+            if target_month is None:
                 raise ValueError(f"Invalid month name '{month}'. Use full name or 3-char abbreviation (e.g., 'Jan', 'January').")
 
-            target_month = MONTH_NAMES[month_lower]
-            original_day = target_dt.day
-
-            # For "next occurrence" semantics:
-            # - If target month is the same as or earlier than the current month, advance to next year
-            if target_month <= target_dt.month:
-                # Advance to next year and safely set month
-                # relativedelta with day=31 sets to last valid day of the month
-                target_dt = target_dt + relativedelta(years=1, month=target_month)
-                # Try to preserve the original day, or use last day of month if it doesn't exist
-                try:
-                    target_dt = target_dt.replace(day=original_day)
-                except ValueError:
-                    # Day doesn't exist in target month, use last day
-                    target_dt = target_dt + relativedelta(day=31)  # relativedelta day=31 gives last day of month
-            else:
-                # Same year, safely set month
-                target_dt = target_dt + relativedelta(month=target_month)
-                # Try to preserve the original day
-                try:
-                    target_dt = target_dt.replace(day=original_day)
-                except ValueError:
-                    # Day doesn't exist in target month, use last day
-                    target_dt = target_dt + relativedelta(day=31)  # relativedelta day=31 gives last day of month
-
-        # Step 2: Apply day_of_month constraint if specified
-        if day_of_month is not None:
-            if not 1 <= day_of_month <= 31:
-                raise ValueError(f"Invalid day_of_month '{day_of_month}'. Must be between 1 and 31.")
-
-            try:
-                # Try to set the day in current month
-                candidate_dt = target_dt.replace(day=day_of_month)
-
-                # If this is not in the future, advance to next month
-                if candidate_dt <= current_time:
-                    # Move to next month and try again
-                    target_dt = target_dt + relativedelta(months=1)
-                    # Handle month-end edge cases (e.g., day=31 in February)
-                    try:
-                        target_dt = target_dt.replace(day=day_of_month)
-                    except ValueError:
-                        # Day doesn't exist in target month, use last day of month
-                        target_dt = target_dt + relativedelta(day=31)  # relativedelta day=31 gives last day
-                else:
-                    target_dt = candidate_dt
-            except ValueError:
-                # Day doesn't exist in current month, advance to next month
-                target_dt = target_dt + relativedelta(months=1, day=day_of_month)
-
-        # Step 3: Apply weekday constraint if specified
+        target_weekday: int | None = None
         if day is not None:
-            day_lower = day.lower()
-            if day_lower not in DAY_NAMES:
+            target_weekday = DAY_NAMES.get(day.lower())
+            if target_weekday is None:
                 raise ValueError(f"Invalid day name '{day}'. Use full name or 3-char abbreviation (e.g., 'Mon', 'Monday').")
 
-            target_weekday = DAY_NAMES[day_lower]
-            current_weekday = target_dt.weekday()
-
-            # Calculate days until target weekday
-            days_ahead = (target_weekday - current_weekday) % 7
-
-            # If days_ahead is 0 and we're on the target weekday already,
-            # check if this would still be in the future
-            if days_ahead == 0 and target_dt <= current_time:
-                # Need to advance a full week
-                days_ahead = 7
-
-            if days_ahead > 0:
-                target_dt = target_dt + timedelta(days=days_ahead)
-
-        # Step 4: Apply time constraints (hour/minute/second) if specified.
-        #
-        # When self._tz is set, hour/minute/second are interpreted as local wall-clock
-        # time in that timezone and the result is converted to naive UTC for storage.
-        # This ensures callers always reason in local time regardless of DST state.
-        #
-        # When self._tz is None, the arguments are applied directly as UTC (legacy behaviour).
-
-        # Validate ranges up-front regardless of timezone mode
+        if day_of_month is not None and not 1 <= day_of_month <= 31:
+            raise ValueError(f"Invalid day_of_month '{day_of_month}'. Must be between 1 and 31.")
         if hour is not None and not 0 <= hour <= 23:
             raise ValueError(f"Invalid hour '{hour}'. Must be between 0 and 23.")
         if minute is not None and not 0 <= minute <= 59:
@@ -478,38 +374,31 @@ class TimeMachine:
         if second is not None and not 0 <= second <= 59:
             raise ValueError(f"Invalid second '{second}'. Must be between 0 and 59.")
 
-        time_args_specified = any(x is not None for x in (hour, minute, second))
+        # A leap year shows each month at its longest.
+        if target_month is not None and day_of_month is not None and day_of_month > monthrange(2000, target_month)[1]:
+            raise ValueError(f"No date matches month='{month}' with day_of_month={day_of_month}: that month never has that many days.")
 
-        if time_args_specified and self._tz is not None:
-            # --- Timezone-aware path ---
-            # Apply h/m/s in local time with full DST handling (non-existent / ambiguous hours).
-            target_dt = self._local_time_to_utc(target_dt, hour, minute, second, current_time)
+        def date_matches(candidate: date) -> bool:
+            return (
+                (target_month is None or candidate.month == target_month)
+                and (day_of_month is None or candidate.day == day_of_month)
+                and (target_weekday is None or candidate.weekday() == target_weekday)
+            )
 
-            # Forward-only check: if the resulting UTC is still in the past, the target
-            # local time has already passed today — advance by one local day (or a full week
-            # to preserve a weekday constraint), then redo the full DST-aware conversion for the
-            # new date so non-existent and ambiguous hours on the retry date are also handled.
-            if target_dt <= current_time:
-                days_to_add = 7 if day is not None else 1
-                next_day_utc = target_dt + timedelta(days=days_to_add)
-                target_dt = self._local_time_to_utc(next_day_utc, hour, minute, second, current_time)
+        current_time = self._get_current_time()
+        target_dt = self._find_next_match(
+            current_time,
+            date_matches,
+            hours=range(24) if hour is None else (hour,),
+            minutes=range(60) if minute is None else (minute,),
+            seconds=range(60) if second is None else (second,),
+        )
 
-        else:
-            # --- UTC path (legacy behaviour when no timezone is configured) ---
-            if hour is not None:
-                target_dt = target_dt.replace(hour=hour)
-            if minute is not None:
-                target_dt = target_dt.replace(minute=minute)
-            if second is not None:
-                target_dt = target_dt.replace(second=second)
+        if target_dt == current_time:
+            # Setting the clock again would drop its microseconds, which moves it backwards.
+            logger.debug(f"Fake time {current_time} already matches; not moving")
+            return
 
-            # Check if time constraints resulted in a time that's not in the future.
-            # If so, advance to the next valid occurrence at the specified time.
-            if target_dt <= current_time:
-                # Preserve the requested weekday by advancing a full week; with no weekday constraint, just move to the next day.
-                target_dt = target_dt + timedelta(days=7) if day is not None else target_dt + timedelta(days=1)
-
-        # Apply time change
         time_str = target_dt.strftime("%Y-%m-%d %H:%M:%S")
         self._set_time(
             target_dt,
@@ -656,7 +545,7 @@ class TimeMachine:
 def create_time_machine(home_assistant: HomeAssistant) -> TimeMachine:
     """Build a TimeMachine that controls time in ``home_assistant`` over its WebSocket time commands.
 
-    Reads the timezone from Home Assistant's config so ``jump_to_next`` takes local wall-clock times.
+    Reads the timezone from Home Assistant's config so ``jump_to_next`` takes local dates and times.
 
     Args:
         home_assistant: The client for the Home Assistant instance whose clock to control.

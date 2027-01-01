@@ -11,7 +11,7 @@ across all tests in the session and cannot be reset to real time or an earlier p
 
 Fake time has whole-second resolution, and reaching any moment of a second reaches all of that second: everything Home Assistant scheduled within it is due. Home Assistant arms many callbacks a fraction of a second after the time they name. A `trigger: time` with `at: "03:33:00"` fires at 03:33:00 plus a random 50-500 ms. So a jump that lands on 03:33:00 fires that automation before the call returns. A deadline at the start of the next second still waits for the next second.
 
-`jump_to_next()` without `second` or `time` keeps the current fake second, and that second carries over from earlier tests in the session. When the target must land on a whole minute, pass `time=` (for example `jump_to_next(time=time(3, 33))`), which always lands on `:00`.
+`jump_to_next()` without `second` or `time` lands on `:00`, unless the current fake time already matches, in which case fake time stays at its current second. When the target must be the start of a minute, pass `time=` (for example `jump_to_next(time=time(3, 33))`) or `second=0`.
 
 ## API
 
@@ -76,95 +76,55 @@ time_machine.fast_forward(timedelta(seconds=30))
 
 ### `jump_to_next(*, month=None, day=None, day_of_month=None, time=None, hour=None, minute=None, second=None)`
 
-Jumps to the next occurrence of specified calendar constraints. Constraints are applied in a specific order:
+Jumps to the earliest moment, at or after the current fake time, that matches every argument ([ADR 0020](adr/0020-jump-to-next-earliest-match.md)). All parameters are optional and keyword-only: `jump_to_next("Feb")` raises `TypeError`.
 
-1. **Month**: Advance to next occurrence of specified month
-2. **Day of month**: Set the day of the month (may advance to next month if needed)
-3. **Weekday**: Advance to next occurrence of specified weekday
-4. **Time**: Set `time`, or hour/minute/second (preserving unspecified components)
-
-All parameters are optional and keyword-only: `jump_to_next("Feb")` raises `TypeError`. Unspecified time components (hour/minute/second) preserve their values from the current fake time, unless `time` is given.
+- **All given arguments match together.** `day_of_month=1, day="Monday"` is the next 1st that is a Monday.
+- **Arguments left out are free.** They take whatever value gives the earliest match: `day="Monday"` lands on Monday 00:00:00, and `hour=16` lands on 16:00:00.
+- **A current time that already matches is the target.** Fake time stays where it is. From 14:30:20, `hour=14, minute=30` does not move, while `time=time(14, 30)` pins the second to 0 and lands on the next day. A call with no arguments does not move.
+- **Dates that lack the requested day are skipped.** `month="Feb", day_of_month=29` lands in the next leap year, and `day_of_month=31` skips the shorter months.
 
 **Timezone and DST behaviour:**
 
-When the `time_machine` fixture is used through the harness, `time` and `hour`/`minute`/`second` are
-automatically interpreted as **local wall-clock time** in the timezone configured in Home Assistant
-(e.g. `Europe/London`). This means callers always reason in the same timezone as their automations,
-regardless of whether DST is currently active — the harness converts local time to UTC internally.
+When the `time_machine` fixture is used through the harness, every argument is matched against the **local** date and time in the timezone configured in Home Assistant
+(e.g. `Europe/London`). Callers always reason in the same timezone as their automations, and the harness converts the result to UTC. A `TimeMachine` without a timezone matches in UTC.
 
-DST transitions between the current fake time and the target are handled transparently:
-`jump_to_next(hour=20, minute=30)` always lands on 20:30 local time, even if a clock change
-occurs in between.
+`jump_to_next(hour=20, minute=30)` lands on 20:30 local time, even if a clock change occurs in between.
 
 **DST edge cases:**
 
-- **Non-existent hour** (spring-forward gap, e.g. `hour=1, minute=30` on the spring-forward date):
-  raises `ValueError` with a clear message — those minutes simply do not exist in the local timezone
-  on that date.
-- **Ambiguous hour** (fall-back, e.g. `hour=1, minute=30` on the fall-back date, which occurs
-  twice): the *next* upcoming occurrence is chosen — the first (DST) occurrence is preferred; if it
-  has already passed, the second (standard-time) occurrence is used instead.
+- **Non-existent time** (spring-forward gap, e.g. `hour=1, minute=30` in Europe/London): raises `ValueError` when the gap is still ahead on the first matching date and the free arguments allow no other moment on that date. A gap already past counts as a passed time, and `minute=30` from 00:45 lands on 02:30.
+- **Ambiguous time** (fall-back, e.g. `hour=1, minute=30`, which occurs twice): the next upcoming occurrence is chosen.
 
 **Parameters:**
 
 - **month**: Month name ("Jan"/"January") or 3-char abbreviation (case-insensitive)
 - **day**: Weekday name ("Mon"/"Monday") or 3-char abbreviation (case-insensitive)
-- **day_of_month**: Day of the month (1-31). Applied after month, before weekday
-- **time**: Time of day as a `datetime.time`, in local timezone, in place of `hour`/`minute`/`second`. It sets all three, so the seconds always reset to 0 unless the `time` carries them: `time(1, 23)` means 01:23:00, and `jump_to_next(time=time(1, 23))` behaves exactly like `jump_to_next(hour=1, minute=23, second=0)`. Fake time has whole-second resolution, so microseconds are dropped. Raises `ValueError` when combined with `hour`, `minute` or `second`, or when it has a `tzinfo`
-- **hour**: Hour of day (0-23), in local timezone. Preserves current hour if omitted
-- **minute**: Minute (0-59), in local timezone. Preserves current minute if omitted
-- **second**: Second (0-59), in local timezone. Preserves current second if omitted
+- **day_of_month**: Day of the month (1-31)
+- **time**: Time of day as a `datetime.time`, in local timezone, in place of `hour`/`minute`/`second`. It sets all three, so the seconds are 0 unless the `time` carries them: `time(1, 23)` means 01:23:00, and `jump_to_next(time=time(1, 23))` behaves exactly like `jump_to_next(hour=1, minute=23, second=0)`. Fake time has whole-second resolution, so microseconds are dropped. Raises `ValueError` when combined with `hour`, `minute` or `second`, or when it has a `tzinfo`
+- **hour**: Hour of day (0-23), in local timezone
+- **minute**: Minute (0-59), in local timezone
+- **second**: Second (0-59), in local timezone
 
-**Examples:**
-
-```python
-# Jump to next Monday at current time
-time_machine.jump_to_next(day="Monday")
-
-# Jump to next February, preserving current day and time
-time_machine.jump_to_next(month="Feb")
-
-# Jump to 1st of next month
-time_machine.jump_to_next(day_of_month=1)
-
-# Complex: From Jan 31 14:30:00, jump to next Monday in February at 10:00:00
-# Result: Feb 3 10:00:00 (1st of Feb is Sat, next Mon is 3rd, time set to 10:00)
-time_machine.jump_to_next(month="Feb", day="Monday", hour=10)
-
-# Jump to the next 01:23:00 local time (needs: from datetime import time)
-time_machine.jump_to_next(time=time(1, 23))
-```
-
-**Constraint Resolution Order Example:**
-
-From **Tue Jan 31 14:30:00**, calling:
+**Examples,** each from **Wed 2026-07-15 14:30:20**:
 
 ```python
-time_machine.jump_to_next(day_of_month=1, day="Monday", hour=10)
+time_machine.jump_to_next(day="Monday")  # Mon 2026-07-20 00:00:00
+time_machine.jump_to_next(day="Monday", hour=10)  # Mon 2026-07-20 10:00:00
+time_machine.jump_to_next(hour=16)  # Wed 2026-07-15 16:00:00
+time_machine.jump_to_next(minute=15)  # Wed 2026-07-15 15:15:00
+time_machine.jump_to_next(hour=14, minute=30)  # stays at Wed 2026-07-15 14:30:20
+time_machine.jump_to_next(month="Aug")  # Sat 2026-08-01 00:00:00
+time_machine.jump_to_next(day_of_month=1, day="Monday")  # Mon 2027-02-01 00:00:00
+time_machine.jump_to_next(month="Feb", day_of_month=29)  # Tue 2028-02-29 00:00:00
+
+# needs: from datetime import time
+time_machine.jump_to_next(time=time(14, 30))  # Thu 2026-07-16 14:30:00
 ```
-
-**Step-by-step execution:**
-
-1. Set to **1st of next month** → **Feb 1 14:30:00** (Feb 1 is Saturday)
-2. Advance to **next Monday** → **Feb 3 14:30:00**
-3. Set **hour to 10** → **Feb 3 10:30:00** (minutes/seconds preserved)
-
-**Another example** - From **Tue Jan 31 14:30:00**, calling:
-
-```python
-time_machine.jump_to_next(month="Feb", day_of_month=1, day="Monday")
-```
-
-**Step-by-step execution:**
-
-1. Jump to **February** → **Feb 28 14:30:00** (or Feb 29 in leap year, same day-of-month as current)
-2. Set to **1st** → **Mar 1 14:30:00** (Feb 1 is in the past, so next occurrence is March 1)
-3. Advance to **next Monday** → **Mar 3 14:30:00** (if Mar 1 is Saturday)
 
 **Raises:**
 
-- `ValueError`: If month/day names are invalid, numeric values are out of range, or the requested hour does not exist in the configured timezone on the target date (spring-forward gap)
-- `TimeMachineError`: If result would not be in the future or manipulation fails
+- `ValueError`: If month/day names are invalid, numeric values are out of range, no date can ever match (`month="Feb", day_of_month=30`), or the requested time does not exist in the configured timezone (spring-forward gap). Fake time does not move
+- `TimeMachineError`: If time manipulation fails
 
 ### `advance_to_preset(preset, offset=None)`
 
@@ -203,7 +163,7 @@ time_machine.advance_to_preset("sunset", timedelta(hours=-1))
 # ✅ Supported - advance forward
 time_machine.fast_forward(timedelta(days=1))
 
-# ✅ Supported - jump to next occurrence (always in future)
+# ✅ Supported - jump to the next matching moment (never in the past)
 time_machine.jump_to_next(day="Monday")
 
 # ❌ NOT SUPPORTED - cannot move time backward
@@ -220,7 +180,16 @@ time_machine.fast_forward(timedelta(days=-1))  # Negative values not allowed
 
 The `time_machine` fixture is **session-scoped**, meaning time persists across all tests in the session. Tests must explicitly advance time to their desired starting conditions.
 
-**Best practice:** Each test that uses time manipulation should explicitly set its initial time state:
+**Best practice:** Each test that uses time manipulation should explicitly set its initial time state.
+
+**Warning:** Repeating a jump whose target already matches leaves fake time where it is, rather than moving to the next day. A test that needs a fresh day pins the second and advances past the previous target first:
+
+```python
+time_machine.fast_forward(timedelta(seconds=1))
+time_machine.jump_to_next(time=time(7, 0))
+```
+
+Then set the state the test starts from:
 
 ```python
 def test_morning_automation(home_assistant, time_machine):
@@ -232,7 +201,7 @@ def test_morning_automation(home_assistant, time_machine):
 
 def test_evening_automation(home_assistant, time_machine):
     # This test runs AFTER test_morning_automation, so time is already
-    # Monday 7:XX. We need to explicitly advance to evening:
+    # Monday 07:00 or later. We need to explicitly advance to evening:
     time_machine.jump_to_next(hour=19)  # 7 PM
 
     # ... test logic ...

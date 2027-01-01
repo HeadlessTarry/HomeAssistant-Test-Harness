@@ -169,7 +169,8 @@ fixture 'home_assistant' not found
 2. Verify WebSocket commands work: use `home_assistant.ws_time_get()` to check current fake time
 3. Ensure `time_machine` fixture is requested in your test
 4. Check that you explicitly advanced time (e.g., `time_machine.fast_forward(timedelta(days=1))`) before expecting time-based behavior
-5. Remember that the public API (fast_forward, jump_to_next) only moves time forward
+5. Remember that the public API (fast_forward, jump_to_next) never moves time backward
+6. `jump_to_next` leaves fake time where it is when the current time already matches. Pass `time=` or `second=0` to name the start of a minute, and `fast_forward` past it first when the trigger must fire again
 
 ### Cannot Move Time Backward
 

@@ -204,7 +204,7 @@ legitimately keep reporting its last value until the clock catches up again.
 Deadlines are therefore only advanced when the offset increases.
 
 **Rationale:** Forward-only semantics prevent test interdependence and ensure
-deterministic test execution.
+deterministic test execution. Where `jump_to_next()` lands is decided in [ADR 0020](0020-jump-to-next-earliest-match.md); a current time that already matches leaves the clock where it is.
 
 ### Reaching a second reaches all of it
 
